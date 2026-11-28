@@ -25,16 +25,18 @@ Not expected by design:
 
 - No live Serato writes by design.
 - XfinAudio does not mutate audio files outside loudness tag writing.
-- The loudness setting is enabled by default and gates both analysis and automatic tag writing; it replaces existing comments. There is no separate tag-write switch.
+- The loudness setting is enabled by default and gates both analysis and automatic tag writing; it writes loudness only into its own tag and never changes comment or description fields. There is no separate tag-write switch.
 - XfinAudio does not mutate live Serato database V2 files.
 - Other writes are limited to app-owned database, settings, and export files, plus explicit user-requested exports.
 
-Before processing a library, back up any comments you need to retain or disable
-“Enable loudness analysis” in Settings. That one setting controls analysis and
-write-back together. ID3 writing removes all COMM frames, including custom comments;
-FLAC COMMENT and MP4 ©cmt are replaced. Existing unrelated FLAC DESCRIPTION text is
-preserved when the loudness line is added/refreshed. Disabling loudness later does
-not restore replaced comments. Audio samples are not rewritten by this tag writer.
+Loudness is stored only in its own tag: `XFINAUDIO_LOUDNESS` (FLAC Vorbis comment),
+`TXXX:XFINAUDIO_LOUDNESS` (ID3 in MP3/WAV/AIFF) and the freeform atom
+`----:com.bluesystemio.xfinaudio:XFINAUDIO_LOUDNESS` (M4A). Comment and description
+fields — FLAC COMMENT/DESCRIPTION, ID3 COMM frames, MP4 ©cmt/desc — are never written
+or changed. Files processed by earlier versions, which put a loudness line in the
+comment, keep that line: it is neither removed nor restored. To stop all tag writing,
+disable “Enable loudness analysis” in Settings; that one setting controls analysis and
+write-back together. Audio samples are not rewritten by this tag writer.
 
 If you can show a path that violates those boundaries, report it as a security issue.
 

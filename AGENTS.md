@@ -25,7 +25,7 @@ When working on behavior changes, features, refactors, or bug fixes, use the pro
 | Rule | Why |
 |------|-----|
 | Strict TDD | Write or update the failing test before production code. |
-| No audio mutation | Metadata scanning remains read-only. Loudness is the only audio-write exception. The loudness setting is enabled by default and gates both analysis and automatic tag writing; it replaces existing comments. There is no separate tag-write switch. |
+| No audio mutation | Metadata scanning remains read-only. Loudness is the only audio-write exception. The loudness setting is enabled by default and gates both analysis and automatic tag writing; it writes loudness only into its own tag and never changes comment or description fields. There is no separate tag-write switch. |
 | No DSP scope | No BPM/key detection, waveform analysis, beat tracking, cue/phrase detection, rendering, mixing, time-stretching, pitch-shifting. |
 | No live Serato DB V2 writes | Crate exports stay behind the safe export/backup/validation flow. |
 | 400-line review budget | Exceeding it requires an explicit chained-PR plan. |

@@ -86,19 +86,41 @@ def test_contributing_sets_dev_workflow_tdd_and_safety_boundaries() -> None:
         assert fragment in text
 
 
-def test_loudness_disclosure_matches_default_enabled_comment_replacement() -> None:
-    for path in (AGENTS, CONTRIBUTING, README, SECURITY):
+def test_loudness_disclosure_says_comments_are_never_changed() -> None:
+    for path in (AGENTS, CONTRIBUTING, SECURITY):
         text = read(path)
         assert "enabled by default" in text
         assert "both analysis and automatic tag writing" in text
-        assert "replaces existing comments" in text
+        assert "never changes comment or description fields" in text, path.name
         assert "explicit tag-write setting" not in text
+        for stale in (
+            "replaces existing comments",
+            "removes all COMM frames",
+            "not restore replaced comments",
+        ):
+            assert stale not in text, (path.name, stale)
+
+
+def test_readme_loudness_disclosure_says_comments_are_never_changed() -> None:
     readme = read(README)
+    assert "enabled by default" in readme
+    assert "both analysis and automatic tag writing" in readme
+    assert "explicit tag-write setting" not in readme
+    assert "never changes comment or description fields" in readme
+    assert "FLAC COMMENT/DESCRIPTION, ID3 COMM frames, MP4 ©cmt/desc — are never written" in readme
+    assert "`TXXX:XFINAUDIO_LOUDNESS`" in readme
+    assert "`----:com.bluesystemio.xfinaudio:XFINAUDIO_LOUDNESS`" in readme
     assert "activado por defecto" in readme
     assert "análisis y la escritura automática" in readme
-    assert "reemplaza los comentarios existentes" in readme
-    assert "all ID3 COMM frames" in readme
-    assert "does not restore replaced comments" in readme
+    assert "sin cambiar nunca los campos de comentario o descripción" in readme
+    for stale in (
+        "replaces existing comments",
+        "reemplaza los comentarios existentes",
+        "reemplazo de comentarios",
+        "removes all ID3 COMM frames",
+        "does not restore replaced comments",
+    ):
+        assert stale not in readme
 
 
 def test_readme_describes_current_optional_ai_without_release_overclaims() -> None:

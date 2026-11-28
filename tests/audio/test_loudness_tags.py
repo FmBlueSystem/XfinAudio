@@ -50,7 +50,7 @@ def save(audio: FakeAudio) -> None:
     audio.save_count += 1
 
 
-def test_mp3_overwrites_comment_and_writes_exact_structured_tag() -> None:
+def test_mp3_keeps_every_comment_frame_and_replaces_only_the_structured_tag() -> None:
     tags = FakeID3Tags(
         [
             COMM(encoding=3, lang="eng", desc="legacy", text=["keep nothing"]),
@@ -67,7 +67,7 @@ def test_mp3_overwrites_comment_and_writes_exact_structured_tag() -> None:
     assert audio.save_count == 1
     comments = tags.getall("COMM")
     assert len(comments) == 1
-    assert comments[0].text == ["-9.8 LUFS · 4.2 LRA · -0.7 dBTP"]
+    assert (comments[0].desc, comments[0].text) == ("legacy", ["keep nothing"])
     structured = [frame for frame in tags.getall("TXXX") if frame.desc == "XFINAUDIO_LOUDNESS"]
     assert len(structured) == 1
     assert structured[0].text == ["lufs=-9.8;lra=4.2;dbtp=-0.7;v=2;engine=ffmpeg-test"]
@@ -88,7 +88,7 @@ def test_id3_write_is_idempotent_and_does_not_save_again() -> None:
     assert audio.save_count == 1
 
 
-def test_flac_uses_vorbis_comment_and_custom_value() -> None:
+def test_flac_writes_only_the_custom_value_and_keeps_the_user_comment() -> None:
     tags: dict[str, list[str]] = {"COMMENT": ["old"], "XFINAUDIO_LOUDNESS": ["stale"]}
     audio = FakeAudio(tags)
 
@@ -99,9 +99,8 @@ def test_flac_uses_vorbis_comment_and_custom_value() -> None:
         is LoudnessTagWriteStatus.CHANGED
     )
     assert tags == {
-        "COMMENT": ["-9.8 LUFS · 4.2 LRA · -0.7 dBTP"],
+        "COMMENT": ["old"],
         "XFINAUDIO_LOUDNESS": ["lufs=-9.8;lra=4.2;dbtp=-0.7;v=2;engine=ffmpeg-test"],
-        "DESCRIPTION": ["-9.8 LUFS · 4.2 LRA · -0.7 dBTP"],
     }
     assert (
         write_loudness_tags(
@@ -160,7 +159,7 @@ def test_m4a_write_round_trips_exact_app_atoms_preserves_unrelated_and_is_idempo
     assert write_loudness_tags(path, measured_profile()).status is LoudnessTagWriteStatus.CHANGED
     reloaded = MP4(path)
     assert reloaded.tags is not None
-    assert reloaded.tags["©cmt"] == ["-9.8 LUFS · 4.2 LRA · -0.7 dBTP"]
+    assert "©cmt" not in reloaded.tags
     freeform = reloaded.tags[_M4A_LOUDNESS_KEY]
     assert len(freeform) == 1
     assert bytes(freeform[0]) == b"lufs=-9.8;lra=4.2;dbtp=-0.7;v=2;engine=ffmpeg-test"

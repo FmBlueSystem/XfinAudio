@@ -206,52 +206,44 @@ def test_m4a_recovery_rejects_case_variants_invalid_utf8_and_multiple_values(
     assert recover_loudness_profile(path, tags) is None
 
 
-def test_flac_empty_description_is_populated_with_the_loudness_comment() -> None:
-    tags: dict[str, list[str]] = {"COMMENT": ["old note"]}
+@pytest.mark.parametrize(
+    "tags",
+    [
+        {"COMMENT": ["old note"]},
+        {"COMMENT": ["old note"], "DESCRIPTION": ["1B - 02:53"]},
+        {"COMMENT": [], "DESCRIPTION": ["recorded 02:53"]},
+        {"COMMENT": [], "DESCRIPTION": ["my notes", "1B - 02:53"]},
+        {"COMMENT": [], "DESCRIPTION": ["my notes", _LOUDNESS_COMMENT]},
+    ],
+)
+def test_flac_write_never_adds_or_changes_comment_or_description(tags: dict[str, list[str]]) -> None:
+    before = {key: list(values) for key, values in tags.items()}
     audio = FakeAudio(tags)
 
     result = write_loudness_tags(
-        Path("/library/track.flac"), measured_profile(), load_audio=lambda _: audio, save_audio=save
+        Path("/library/track.flac"), measured_profile(-7.7, 3.1, -0.2), load_audio=lambda _: audio, save_audio=save
     )
 
     assert result.status is LoudnessTagWriteStatus.CHANGED
-    assert tags["DESCRIPTION"] == [_LOUDNESS_COMMENT]
+    assert tags == {**before, "XFINAUDIO_LOUDNESS": ["lufs=-7.7;lra=3.1;dbtp=-0.2;v=2;engine=ffmpeg-test"]}
 
 
-def test_flac_existing_description_is_appended_with_the_loudness_comment() -> None:
-    tags: dict[str, list[str]] = {"COMMENT": ["old note"], "DESCRIPTION": ["1B - 02:53"]}
-    audio = FakeAudio(tags)
-
-    result = write_loudness_tags(
-        Path("/library/track.flac"), measured_profile(), load_audio=lambda _: audio, save_audio=save
-    )
-
-    assert result.status is LoudnessTagWriteStatus.CHANGED
-    assert tags["DESCRIPTION"] == [f"1B - 02:53 · {_LOUDNESS_COMMENT}"]
-
-
-def test_flac_second_write_is_unchanged_and_does_not_duplicate_the_description() -> None:
+def test_flac_second_write_is_unchanged_and_saves_once() -> None:
     tags: dict[str, list[str]] = {"COMMENT": [], "DESCRIPTION": ["1B - 02:53"]}
     audio = FakeAudio(tags)
 
-    assert (
-        write_loudness_tags(
-            Path("/library/track.flac"), measured_profile(), load_audio=lambda _: audio, save_audio=save
-        ).status
-        is LoudnessTagWriteStatus.CHANGED
-    )
-    expected = f"1B - 02:53 · {_LOUDNESS_COMMENT}"
-    assert (
-        write_loudness_tags(
-            Path("/library/track.flac"), measured_profile(), load_audio=lambda _: audio, save_audio=save
-        ).status
-        is LoudnessTagWriteStatus.UNCHANGED
-    )
-    assert tags["DESCRIPTION"] == [expected]
+    for expected in (LoudnessTagWriteStatus.CHANGED, LoudnessTagWriteStatus.UNCHANGED):
+        assert (
+            write_loudness_tags(
+                Path("/library/track.flac"), measured_profile(), load_audio=lambda _: audio, save_audio=save
+            ).status
+            is expected
+        )
+    assert tags == {"COMMENT": [], "DESCRIPTION": ["1B - 02:53"], "XFINAUDIO_LOUDNESS": [_PAYLOAD]}
     assert audio.save_count == 1
 
 
-def test_flac_remeasurement_replaces_the_stale_loudness_suffix_and_keeps_the_prefix() -> None:
+def test_flac_remeasurement_of_an_old_version_file_replaces_only_the_structured_value() -> None:
     tags: dict[str, list[str]] = {
         "COMMENT": [_LOUDNESS_COMMENT],
         "XFINAUDIO_LOUDNESS": [_PAYLOAD],
@@ -267,71 +259,11 @@ def test_flac_remeasurement_replaces_the_stale_loudness_suffix_and_keeps_the_pre
     )
 
     assert result.status is LoudnessTagWriteStatus.CHANGED
-    assert tags["DESCRIPTION"] == ["1B - 02:53 · -7.7 LUFS · 3.1 LRA · -0.2 dBTP"]
-
-
-def test_flac_description_that_merely_contains_a_number_is_appended_not_merged() -> None:
-    tags: dict[str, list[str]] = {"COMMENT": [], "DESCRIPTION": ["recorded 02:53"]}
-    audio = FakeAudio(tags)
-
-    assert (
-        write_loudness_tags(
-            Path("/library/track.flac"), measured_profile(), load_audio=lambda _: audio, save_audio=save
-        ).status
-        is LoudnessTagWriteStatus.CHANGED
-    )
-    assert tags["DESCRIPTION"] == [f"recorded 02:53 · {_LOUDNESS_COMMENT}"]
-
-
-def test_flac_remeasurement_of_self_produced_description_is_replaced_exactly() -> None:
-    tags: dict[str, list[str]] = {"COMMENT": [], "DESCRIPTION": []}
-    audio = FakeAudio(tags)
-
-    assert (
-        write_loudness_tags(
-            Path("/library/track.flac"), measured_profile(), load_audio=lambda _: audio, save_audio=save
-        ).status
-        is LoudnessTagWriteStatus.CHANGED
-    )
-    assert tags["DESCRIPTION"] == [_LOUDNESS_COMMENT]
-
-    assert (
-        write_loudness_tags(
-            Path("/library/track.flac"),
-            measured_profile(-7.7, 3.1, -0.2),
-            load_audio=lambda _: audio,
-            save_audio=save,
-        ).status
-        is LoudnessTagWriteStatus.CHANGED
-    )
-    assert tags["DESCRIPTION"] == ["-7.7 LUFS · 3.1 LRA · -0.2 dBTP"]
-
-
-def test_flac_multi_valued_description_keeps_foreign_values_and_replaces_only_the_loudness_value() -> None:
-    tags: dict[str, list[str]] = {"COMMENT": [], "DESCRIPTION": ["my notes", _LOUDNESS_COMMENT]}
-    audio = FakeAudio(tags)
-
-    result = write_loudness_tags(
-        Path("/library/track.flac"),
-        measured_profile(-7.7, 3.1, -0.2),
-        load_audio=lambda _: audio,
-        save_audio=save,
-    )
-
-    assert result.status is LoudnessTagWriteStatus.CHANGED
-    assert tags["DESCRIPTION"] == ["my notes", "-7.7 LUFS · 3.1 LRA · -0.2 dBTP"]
-
-
-def test_flac_multi_valued_description_without_a_prior_loudness_value_appends_a_new_value() -> None:
-    tags: dict[str, list[str]] = {"COMMENT": [], "DESCRIPTION": ["my notes", "1B - 02:53"]}
-    audio = FakeAudio(tags)
-
-    result = write_loudness_tags(
-        Path("/library/track.flac"), measured_profile(), load_audio=lambda _: audio, save_audio=save
-    )
-
-    assert result.status is LoudnessTagWriteStatus.CHANGED
-    assert tags["DESCRIPTION"] == ["my notes", "1B - 02:53", _LOUDNESS_COMMENT]
+    assert tags == {
+        "COMMENT": [_LOUDNESS_COMMENT],
+        "XFINAUDIO_LOUDNESS": ["lufs=-7.7;lra=3.1;dbtp=-0.2;v=2;engine=ffmpeg-test"],
+        "DESCRIPTION": [f"1B - 02:53 · {_LOUDNESS_COMMENT}"],
+    }
 
 
 def test_mp4_write_never_touches_a_description_field() -> None:
@@ -344,6 +276,7 @@ def test_mp4_write_never_touches_a_description_field() -> None:
 
     assert result.status is LoudnessTagWriteStatus.CHANGED
     assert tags["©des"] == ["1B - 02:53"]
+    assert tags["©cmt"] == ["old note"]
     assert set(tags) == {"©cmt", "©des", _M4A_LOUDNESS_KEY}
 
 

@@ -166,13 +166,16 @@ The desktop app scans supported audio files recursively:
 - `.wav`
 
 Metadata scanning itself is read-only. The automatic loudness stage is the exception:
-The loudness setting is enabled by default and gates both analysis and automatic tag writing; it replaces existing comments. There is no separate tag-write switch.
+The loudness setting is enabled by default and gates both analysis and automatic tag writing; it writes loudness only into its own tag and never changes comment or description fields. There is no separate tag-write switch.
 
-Before processing your library, back up comments you want to keep or disable **Enable
-loudness analysis** in Settings. Loudness write-back removes all ID3 COMM frames
-(including custom comment frames), replaces FLAC COMMENT and MP4 ©cmt, and writes
-structured loudness tags. Unrelated FLAC DESCRIPTION text is preserved when the
-loudness line is added/refreshed. Disabling this setting later does not restore replaced comments.
+Loudness is stored only in its own tag: `XFINAUDIO_LOUDNESS` (FLAC Vorbis comment),
+`TXXX:XFINAUDIO_LOUDNESS` (ID3 in MP3/WAV/AIFF) and the freeform atom
+`----:com.bluesystemio.xfinaudio:XFINAUDIO_LOUDNESS` (M4A). Comment and description
+fields — FLAC COMMENT/DESCRIPTION, ID3 COMM frames, MP4 ©cmt/desc — are never written
+or changed. Files processed by earlier versions, which put a loudness line in the
+comment, keep that line: it is neither removed nor restored, and their loudness still
+reads back from the structured tag those versions also wrote. To stop all tag writing,
+disable **Enable loudness analysis** in Settings.
 Audio samples are not rewritten by this tag writer.
 
 **Loudness completeness:** for otherwise measurable inputs shorter than 60 seconds,
@@ -554,7 +557,7 @@ The JSON recommendation includes the explanation model so reviewers can inspect 
 
 ### Safety and release workflow
 
-- Read-only metadata scanning; default-enabled loudness automatically writes tags and replaces comments (see scan warning above).
+- Read-only metadata scanning; default-enabled loudness automatically writes its own loudness tag and leaves comments untouched (see scan warning above).
 - Other writes are limited to app-owned database/settings/exports and explicit user-requested exports.
 - Serato crate write planning before write.
 - Confirmed crate writes only.
@@ -626,7 +629,7 @@ These exports follow the same strategy-grouped, timestamped, non-overwriting con
 
 XfinAudio has these write boundaries:
 
-- It does not mutate audio files outside loudness tag writing. Default-enabled loudness analysis also writes tags and replaces existing comments; there is no separate write switch.
+- It does not mutate audio files outside loudness tag writing. Default-enabled loudness analysis also writes its own loudness tag, never comment or description fields; there is no separate write switch.
 - It does not render, mix, time-stretch, pitch-shift, or analyze waveforms.
 - It does not perform key detection, BPM detection, beat tracking, or cue/phrase detection.
 - It does not mutate live Serato database V2 files.
@@ -853,15 +856,19 @@ La app escanea recursivamente archivos soportados:
 
 La lectura inicial de metadata es de solo lectura. La etapa automática de loudness
 es la excepción: su ajuste está activado por defecto, controla conjuntamente el
-análisis y la escritura automática de tags, y reemplaza los comentarios existentes.
+análisis y la escritura automática de tags, y escribe el volumen solo en su propia
+etiqueta, sin cambiar nunca los campos de comentario o descripción.
 No existe un interruptor separado para la escritura de tags.
 
-Antes de procesar tu biblioteca, respalda los comentarios que quieras conservar o
-desactiva **Activar análisis de sonoridad** (Enable loudness analysis) en Ajustes.
-La escritura elimina todos los frames ID3 COMM, incluidos comentarios personalizados,
-reemplaza FLAC COMMENT y MP4 ©cmt, y escribe tags estructurados de loudness. El texto
-ajeno de FLAC DESCRIPTION se conserva al añadir/actualizar la línea de loudness.
-Desactivar el ajuste después no restaura los comentarios reemplazados. Esta escritura
+El volumen se guarda solo en su propia etiqueta: `XFINAUDIO_LOUDNESS` (comentario
+Vorbis de FLAC), `TXXX:XFINAUDIO_LOUDNESS` (ID3 en MP3/WAV/AIFF) y el átomo libre
+`----:com.bluesystemio.xfinaudio:XFINAUDIO_LOUDNESS` (M4A). Los campos de comentario y
+descripción —FLAC COMMENT/DESCRIPTION, frames ID3 COMM, MP4 ©cmt/desc— no se escriben
+ni se modifican. Los archivos procesados por versiones anteriores, que pusieron una
+línea de loudness en el comentario, la conservan: no se borra ni se restaura, y su
+volumen se sigue leyendo desde la etiqueta estructurada que esas versiones también
+escribieron. Para detener toda escritura de tags, desactiva **Activar análisis de
+sonoridad** (Enable loudness analysis) en Ajustes. Esta escritura
 de tags no modifica las muestras de audio.
 
 **Validez del resultado de loudness:** si una entrada medible dura menos de 60
@@ -1244,7 +1251,7 @@ El JSON incluye el modelo de explicación para revisar no solo la playlist, sino
 
 ### Seguridad y release
 
-- Lectura de metadata de solo lectura; loudness, activado por defecto, escribe tags y reemplaza comentarios automáticamente (ver advertencia anterior).
+- Lectura de metadata de solo lectura; loudness, activado por defecto, escribe automáticamente su propia etiqueta de volumen y no toca los comentarios (ver advertencia anterior).
 - Las demás escrituras se limitan a base/settings/export propios y exportaciones solicitadas explícitamente.
 - Plan de Serato crate antes de escribir.
 - Escritura confirmada únicamente.
@@ -1316,7 +1323,7 @@ Estas exportaciones siguen la misma convención de agrupación por estrategia, t
 
 XfinAudio tiene estos límites de escritura:
 
-- No modifica archivos de audio fuera de la escritura de tags de loudness. El ajuste, activado por defecto, controla análisis y escritura con reemplazo de comentarios; no hay interruptor separado de escritura.
+- No modifica archivos de audio fuera de la escritura de tags de loudness. El ajuste, activado por defecto, controla análisis y escritura: la sonoridad se guarda en su propia etiqueta y los campos de comentario y descripción nunca cambian; no hay interruptor separado de escritura.
 - No renderiza, mezcla, time-stretchea, pitch-shiftea ni analiza waveforms.
 - No hace key detection, BPM detection, beat tracking ni cue/phrase detection.
 - No modifica live Serato database V2 files.

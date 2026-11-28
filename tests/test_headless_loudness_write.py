@@ -33,6 +33,9 @@ def measured():
 def test_changed_write_uses_actual_tag_writer_and_keeps_exact_original(tmp_path):
     path = copied(tmp_path)
     before = path.read_bytes()
+    original_tags = FLAC(path)
+    comment_before = original_tags.get("COMMENT")
+    description_before = original_tags.get("DESCRIPTION")
     data = tmp_path / "data"
     data.mkdir()
     writer = BoundLoudnessWriter(data, {str(path): bind_source(path)})
@@ -42,7 +45,9 @@ def test_changed_write_uses_actual_tag_writer_and_keeps_exact_original(tmp_path)
     assert len(writer.backups) == 1
     assert writer.backups[0].read_bytes() == before
     tags = FLAC(path)
-    assert tags["COMMENT"] == ["-11.0 LUFS · 4.0 LRA · -2.0 dBTP"]
+    assert tags["XFINAUDIO_LOUDNESS"] == ["lufs=-11.0;lra=4.0;dbtp=-2.0;v=2;engine=fixture-measurement"]
+    assert tags.get("COMMENT") == comment_before
+    assert tags.get("DESCRIPTION") == description_before
     assert tags.info.md5_signature == FLAC(writer.backups[0]).info.md5_signature
     current = path.read_bytes()
     again = BoundLoudnessWriter(data, {str(path): bind_source(path)})
