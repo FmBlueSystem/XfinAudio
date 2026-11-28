@@ -1,4 +1,4 @@
-import { formatDuration } from './model.js';
+import { bpmText, formatDuration } from './model.js';
 import type { Readiness } from './model.js';
 import type { EditorTrack, SavedPlaylistEditor } from './editor.js';
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] => {
@@ -113,7 +113,7 @@ export function createEditorView(root: HTMLElement, editor: SavedPlaylistEditor,
           const control = button(`${id}-${index}`, caption, action); control.disabled = blocked || disabled;
           control.setAttribute('aria-label', `${caption} ${index + 1}: ${track.title || 'Sin título'}`); rowControls.set(`${id}-${index}`, control); group.append(control);
         }
-        controls.append(group); row.append(make('td', String(index + 1), 'track-index'), title, make('td', `${track.bpm ?? '—'} BPM · ${track.key || '—'} · Energía ${track.energy ?? '—'}`), state, controls); body.append(row);
+        controls.append(group); row.append(make('td', String(index + 1), 'track-index'), title, make('td', `${bpmText(track)} BPM · ${track.key || '—'} · Energía ${track.energy ?? '—'}`), state, controls); body.append(row);
       });
       table.append(head, body); tableScroll.replaceChildren(table);
     }

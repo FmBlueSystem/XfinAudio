@@ -100,7 +100,7 @@ def test_version_six_migration_keeps_old_rows_and_readiness_and_accepts_rescan(t
                 db.execute(f"ALTER TABLE tracks DROP COLUMN {column}")
         db.execute("PRAGMA user_version=6")
     reopened = TrackRepository(path)
-    assert SCHEMA_VERSION == 7
+    assert SCHEMA_VERSION == 8
     record = reopened.list_display_tracks()[0]
     assert record.title == "Keep" and record.metadata_status == "complete"
     assert record.audio_format is None and record.bitrate_kbps is None

@@ -37,6 +37,8 @@ def _public_track(track: TrackRecord) -> dict[str, Any]:
         "title": track.title or Path(track.path).stem,
         "artist": track.artist or "",
         "bpm": track.bpm,
+        # Serato's grid has more than one tempo marker: the BPM is not one number.
+        "bpmVariable": track.tempo_variable,
         "key": track.camelot_key,
         "energy": track.energy_level,
         "duration": track.duration,

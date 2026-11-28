@@ -1,4 +1,4 @@
-import { matchesSearch } from './model.js';
+import { matchesSearch, VARIABLE_BPM_LABEL } from './model.js';
 import type { Track } from './model.js';
 
 export const TRACK_SEARCH_LIMIT = 10;
@@ -21,7 +21,8 @@ export function trackChoiceTitle(track: Track): string { return track.title || '
 export function trackChoiceArtist(track: Track): string { return track.artist || 'Artista desconocido'; }
 export function trackChoiceBpm(track: Track): string {
   const bpm = track.bpm;
-  return typeof bpm === 'number' && Number.isFinite(bpm) && bpm > 0 ? `${Math.round(bpm)} BPM` : 'Sin BPM';
+  const text = typeof bpm === 'number' && Number.isFinite(bpm) && bpm > 0 ? `${Math.round(bpm)} BPM` : 'Sin BPM';
+  return track.bpmVariable === true ? `${text} · ${VARIABLE_BPM_LABEL}` : text;
 }
 export function trackChoiceKey(track: Track): string { return track.key?.trim() ? track.key.trim() : 'Sin tonalidad'; }
 export function trackChoiceLabel(track: Track): string { return `${trackChoiceTitle(track)} · ${trackChoiceArtist(track)}`; }

@@ -256,9 +256,13 @@ def score_transition(
         )
 
     energy_delta, used_energy_handoff = effective_energy_delta(left, right)
+    # A variable-tempo track has no single exact BPM, so its pairs are kept and
+    # compared with extra tolerance instead of being scored as an exact tempo.
+    bpm_allowance = variable_tempo_bpm_allowance(left, right)
+    variable_tempo = bool(bpm_allowance)
     component_scores = {
         "harmonic": harmonic_score,
-        "bpm": _score_bpm(left.bpm or 0.0, right.bpm or 0.0, scoring_config),
+        "bpm": _score_bpm(left.bpm or 0.0, right.bpm or 0.0, scoring_config, allowance=bpm_allowance),
         "energy": _score_energy(energy_delta, scoring_config),
     }
     explanations = [
@@ -270,6 +274,16 @@ def score_transition(
             else f"Energy level difference is {energy_delta:g}"
         ),
     ]
+    if variable_tempo:
+        explanations.append(
+            f"Tempo variable: BPM compared with {VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT:g} points of extra tolerance"
+        )
+        warnings.extend(
+            f"Tempo variable en la {label}: su BPM cambia dentro del tema; "
+            f"se comparó con {VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT:g} puntos de tolerancia extra"
+            for label, track in (("pista izquierda", left), ("pista derecha", right))
+            if track.tempo_variable
+        )
     explanations.extend(
         _key_shift_explanations(
             left.camelot_key or "",
@@ -373,6 +387,12 @@ def _invalid_camelot_warnings(left: TrackRecord, right: TrackRecord) -> list[str
 # (which spans 2.0 +/- tolerance on each side), giving an effective band of [1.96, 2.04].
 HALF_TIME_RATIO_TOLERANCE = 0.02
 
+# Percentage points subtracted from the BPM difference before the BPM component
+# is scored, when either track has a variable tempo (several Serato grid
+# markers). 2 points turns the 3 % adjacency budget into an effective 5 %, the
+# DJ-study tolerance the research suggests. Fixed-tempo pairs use 0.
+VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT = 2.0
+
 
 def normalized_bpm_pair(left_bpm: float, right_bpm: float) -> tuple[float, float]:
     """Return a BPM pair with a half-time/double-time side folded down."""
@@ -401,6 +421,24 @@ def bpm_difference_percent(left_bpm: float, right_bpm: float) -> float:
 _bpm_difference_percent = bpm_difference_percent
 
 
+def variable_tempo_bpm_allowance(left: TrackRecord, right: TrackRecord) -> float:
+    """BPM points forgiven for a pair: the allowance when either track has a variable tempo, else 0."""
+    return VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT if left.tempo_variable or right.tempo_variable else 0.0
+
+
+def bpm_gate_difference_percent(left: TrackRecord, right: TrackRecord) -> float:
+    """BPM difference every adjacency gate compares with its ceiling.
+
+    The folded ``bpm_difference_percent`` minus ``variable_tempo_bpm_allowance``,
+    floored at 0: the same allowance the BPM score uses, so scoring and the
+    generation gates cannot drift apart. For fixed-tempo pairs it is exactly
+    ``bpm_difference_percent``.
+    """
+    delta = bpm_difference_percent(left.bpm or 0.0, right.bpm or 0.0)
+    allowance = variable_tempo_bpm_allowance(left, right)
+    return max(0.0, delta - allowance) if allowance else delta
+
+
 def _shifted_key(camelot_key: str, semitones: int) -> str:
     return shift_camelot_key(camelot_key, semitones)
 
@@ -420,8 +458,10 @@ def _key_shift_explanations(
     return explanations
 
 
-def _score_bpm(left_bpm: float, right_bpm: float, config: TransitionScoringConfig) -> float:
+def _score_bpm(left_bpm: float, right_bpm: float, config: TransitionScoringConfig, *, allowance: float = 0.0) -> float:
     delta = bpm_difference_percent(left_bpm, right_bpm)
+    if allowance:
+        delta = max(0.0, delta - allowance)
     if config.score_curve == "fuzzy":
         return _score_fuzzy(delta, config.bpm_thresholds)
     return _score_threshold(delta, config.bpm_thresholds)

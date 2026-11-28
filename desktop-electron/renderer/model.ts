@@ -9,6 +9,8 @@ export interface Track {
   title: string;
   artist: string;
   bpm: number | null;
+  /** Serato's beatgrid has several tempo markers: the BPM is not one exact number. */
+  bpmVariable?: boolean;
   key: string | null;
   energy: number | null;
   duration: number | null;
@@ -118,6 +120,13 @@ export function canSaveAsNew(review: ReviewResult | null): boolean {
   return saveableReview(review);
 }
 
+/** Plain-Spanish flag shown next to the BPM of a variable-tempo track. */
+export const VARIABLE_BPM_LABEL = 'BPM variable';
+/** BPM cell text: the stored value, plus «BPM variable» when the tempo changes inside the track. */
+export function bpmText(track: Pick<Track, 'bpm' | 'bpmVariable'>): string {
+  const value = track.bpm === null ? '—' : String(track.bpm);
+  return track.bpmVariable === true ? `${value} · ${VARIABLE_BPM_LABEL}` : value;
+}
 export function hasPrepMetadata(track: Track): boolean {
   return Number.isFinite(track.bpm) && (track.bpm ?? 0) > 0 && Boolean(track.key)
     && Number.isFinite(track.energy);

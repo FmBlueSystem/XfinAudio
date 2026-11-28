@@ -17,6 +17,8 @@ from xfinaudio.library.track_repository import SCHEMA_VERSION, TrackRepository
 
 MAX_TRACKS, MAX_PLAYLISTS, MAX_REFERENCES = 100000, 5000, 250000
 AUDIO_COLUMNS = {"audio_format", "audio_codec", "bitrate_kbps", "bitrate_mode"}
+# Schema v8 Serato beatgrid facts; older sources lack them and import as fixed tempo.
+TEMPO_COLUMNS = {"tempo_variable", "tempo_marker_count", "serato_bpm"}
 PROFILE_FIELDS = (
     "spectral_profile",
     "danceability_profile",
@@ -60,8 +62,10 @@ def validate_schema(
         columns = [tuple(row) for row in source.execute(f"PRAGMA table_info({table})")]
         expected = [tuple(row) for row in target.execute(f"PRAGMA table_info({table})")]
         if table == "tracks":
-            absent = (AUDIO_COLUMNS if source_version < 7 else set()) | (
-                {"tonal_profile_json"} if source_version < 6 else set()
+            absent = (
+                (AUDIO_COLUMNS if source_version < 7 else set())
+                | ({"tonal_profile_json"} if source_version < 6 else set())
+                | (TEMPO_COLUMNS if source_version < 8 else set())
             )
             # Additive migrations append columns. Verify definitions by name, not physical order.
             if {row[1]: row[2:] for row in columns} != {row[1]: row[2:] for row in expected if row[1] not in absent}:
@@ -99,11 +103,15 @@ def rebuild_tracks(content: bytes | None) -> tuple[bytes, int, int]:
         rows, cached = [], 0
         if content is not None:
             with memory_database(content) as source:
-                validate_schema(source, target, {"tracks"}, (5, 6, 7))
+                validate_schema(source, target, {"tracks"}, (5, 6, 7, 8))
                 rows = bounded_rows(source, "tracks", MAX_TRACKS)
                 for row in rows:
                     valid_path(row["path"])
-                    values = {**dict.fromkeys(AUDIO_COLUMNS | {"tonal_profile_json"}), **dict(row)}
+                    values = {
+                        **dict.fromkeys(AUDIO_COLUMNS | TEMPO_COLUMNS | {"tonal_profile_json"}),
+                        "tempo_variable": 0,
+                        **dict(row),
+                    }
                     record = TrackRepository._row_to_record(values)
                     if any(
                         values.get(field + "_json") is not None and getattr(record, field) is None

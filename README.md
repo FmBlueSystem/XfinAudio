@@ -372,6 +372,22 @@ This guardrail exists because BPM scoring alone is not enough. A sequence can ha
 
 Manual DJ-selected anchor/order tracks are still respected as controls; the guardrail protects generated continuation quality.
 
+### Variable-tempo tracks («BPM variable»)
+
+The scan reads Serato's own beatgrid (`SERATO_BEATGRID`, FLAC/Vorbis files) without writing anything. A grid with more than one marker means the tempo changes inside the track (typical of live-played music), so its single BPM is not exact. Such a track shows «BPM variable» next to its BPM in the library, the list editor and the opening-track picker.
+
+A pair with a variable-tempo track is kept: its BPM difference is reduced by 2 points, both in the BPM score and in the 3% adjacency guardrail above (so it may sit up to 5% apart), and the transition carries the warning «Tempo variable…». Fixed-tempo pairs score and pass the guardrail exactly as before.
+
+Limits: Mixed In Key's `BEATGRID` holds a single tempo and does not set the flag; MP3/AIFF files keep Serato's grid in a binary ID3 frame the scan does not keep, so they never show «BPM variable». An existing library shows no flags until it is rescanned once with this version.
+
+To review tracks where Mixed In Key's BPM and Serato's grid BPM disagree as half/double (ratio 2 within 2%) or 2/3-3/2 (ratio 1.5 within 2%), run the read-only list:
+
+```bash
+python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" [--output revisar-bpm.csv]
+```
+
+It shows both BPM values, the ratio, Serato's marker count and the file path. It opens the database read-only and writes no tag into music files; the only file it writes is the CSV named by `--output`. See `docs/bpm-variable-and-review.md`.
+
 ### Strategy profiles
 
 Strategies are policy profiles, not random prompts. Each strategy defines:
@@ -1065,6 +1081,22 @@ Las canciones generadas adyacentes se filtran para que una transición no supere
 Esta regla existe porque el score BPM no alcanza por sí solo. Una secuencia puede verse bien en promedio pero contener un salto local imposible. XfinAudio elimina tracks generados que rompen esa regla y reporta warning.
 
 Los anchors/órdenes seleccionados manualmente por el DJ siguen siendo controles respetados; la regla protege la continuidad generada.
+
+### Temas de tempo variable («BPM variable»)
+
+El escaneo lee la grilla de beats propia de Serato (`SERATO_BEATGRID`, archivos FLAC/Vorbis) sin escribir nada. Si la grilla tiene más de un marcador, la velocidad cambia dentro del tema (pasa mucho con música tocada en vivo) y su BPM único no es exacto. Ese tema muestra «BPM variable» junto a su BPM en la biblioteca, el editor de listas y el buscador del tema de apertura.
+
+Un par con un tema de tempo variable se mantiene: a su diferencia de BPM se le restan 2 puntos, tanto en el puntaje de BPM como en la regla del 3% de arriba (puede quedar hasta a un 5%), y la transición lleva el aviso «Tempo variable…». Los pares de tempo fijo puntúan y pasan la regla exactamente igual que antes.
+
+Límites: el `BEATGRID` de Mixed In Key guarda un solo tempo y no marca el tema; los MP3/AIFF guardan la grilla de Serato en una etiqueta ID3 binaria que el escaneo no conserva, así que nunca muestran «BPM variable». Una biblioteca ya existente no muestra marcas hasta que se vuelve a escanear una vez con esta versión.
+
+Para revisar los temas en que el BPM de Mixed In Key y el de la grilla de Serato no coinciden por doble/mitad (proporción 2 con margen del 2%) o por 2/3-3/2 (proporción 1,5 con margen del 2%), usa la lista de solo lectura:
+
+```bash
+python -m xfinaudio.headless.bpm_review --data-dir "<carpeta de datos de XfinAudio>" [--output revisar-bpm.csv]
+```
+
+Muestra los dos BPM, la proporción, la cantidad de marcadores de Serato y la ruta del archivo. Abre la base de datos solo para leer y no escribe etiquetas en los archivos de música; el único archivo que escribe es el CSV indicado con `--output`. Ver `docs/bpm-variable-and-review.md`.
 
 ### Perfiles de estrategia
 

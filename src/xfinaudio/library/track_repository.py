@@ -30,7 +30,8 @@ from xfinaudio.library.models import TrackRecord
 from xfinaudio.library.sqlite_connection import database_connection
 from xfinaudio.metadata.mixedinkey_contract import PARSED_TAG_KEYS
 
-SCHEMA_VERSION = 7
+# v8 adds the Serato beatgrid facts: tempo_variable, tempo_marker_count, serato_bpm.
+SCHEMA_VERSION = 8
 
 LOGGER = logging.getLogger(__name__)
 
@@ -143,9 +144,15 @@ class TrackRepository:
                     metadata_status, missing_required_fields_json, source_fields_json, raw_metadata_json,
                     audio_md5, spectral_profile_json, danceability_profile_json,
                     edge_spectral_profile_json, tonal_profile_json, loudness_profile_json,
-                    file_mtime_ns, file_size_bytes, audio_format, audio_codec, bitrate_kbps, bitrate_mode
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    file_mtime_ns, file_size_bytes, audio_format, audio_codec, bitrate_kbps, bitrate_mode,
+                    tempo_variable, tempo_marker_count, serato_bpm
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                )
                 ON CONFLICT(path) DO UPDATE SET
+                    tempo_variable = excluded.tempo_variable,
+                    tempo_marker_count = excluded.tempo_marker_count,
+                    serato_bpm = excluded.serato_bpm,
                     audio_format = excluded.audio_format,
                     audio_codec = excluded.audio_codec,
                     bitrate_kbps = excluded.bitrate_kbps,
@@ -244,7 +251,8 @@ class TrackRepository:
                        energy_in, energy_out, energy_peak, duration, genre, release_year, tags_json,
                        metadata_status, missing_required_fields_json, source_fields_json, raw_metadata_json,
                        audio_md5, spectral_profile_json, danceability_profile_json,
-                       edge_spectral_profile_json, tonal_profile_json, loudness_profile_json
+                       edge_spectral_profile_json, tonal_profile_json, loudness_profile_json,
+                       tempo_variable, tempo_marker_count, serato_bpm
                 FROM tracks
                 ORDER BY path
                 """
@@ -261,7 +269,8 @@ class TrackRepository:
                        energy_in, energy_out, energy_peak, duration, genre, release_year, tags_json,
                        metadata_status, missing_required_fields_json, spectral_profile_json,
                        danceability_profile_json, edge_spectral_profile_json, tonal_profile_json,
-                       loudness_profile_json, audio_md5, file_mtime_ns, file_size_bytes
+                       loudness_profile_json, audio_md5, file_mtime_ns, file_size_bytes,
+                       tempo_variable, tempo_marker_count, serato_bpm
                 FROM tracks
                 ORDER BY path
                 """
@@ -928,6 +937,11 @@ class TrackRepository:
             ("audio_codec", "TEXT"),
             ("bitrate_kbps", "REAL"),
             ("bitrate_mode", "TEXT"),
+            # v8: Serato beatgrid facts. Old rows read as fixed tempo with no
+            # grid until the next scan re-reads their tags.
+            ("tempo_variable", "INTEGER NOT NULL DEFAULT 0"),
+            ("tempo_marker_count", "INTEGER"),
+            ("serato_bpm", "REAL"),
         ):
             if column not in columns:
                 connection.execute(f"ALTER TABLE tracks ADD COLUMN {column} {kind}")
@@ -1003,6 +1017,9 @@ class TrackRepository:
             record.audio_codec,
             record.bitrate_kbps,
             record.bitrate_mode,
+            int(record.tempo_variable),
+            record.tempo_marker_count,
+            record.serato_bpm,
         )
 
     @staticmethod
@@ -1024,6 +1041,7 @@ class TrackRepository:
             duration=row["duration"],
             genre=row["genre"],
             release_year=row["release_year"],
+            **_tempo_fields(row),
             tags=json.loads(row["tags_json"]),
             metadata_status=row["metadata_status"],
             missing_required_fields=json.loads(row["missing_required_fields_json"]),
@@ -1058,6 +1076,7 @@ class TrackRepository:
             duration=row["duration"],
             genre=row["genre"],
             release_year=row["release_year"],
+            **_tempo_fields(row),
             tags=json.loads(row["tags_json"]),
             metadata_status=row["metadata_status"],
             missing_required_fields=json.loads(row["missing_required_fields_json"]),
@@ -1075,6 +1094,14 @@ class TrackRepository:
                 source_size_bytes=row["file_size_bytes"],
             ),
         )
+
+
+def _tempo_fields(row: sqlite3.Row | Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "tempo_variable": bool(row["tempo_variable"]),
+        "tempo_marker_count": row["tempo_marker_count"],
+        "serato_bpm": row["serato_bpm"],
+    }
 
 
 def _serialize_profile(profile: SpectralProfile | None) -> str | None:

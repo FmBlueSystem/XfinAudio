@@ -23,6 +23,7 @@ from xfinaudio.library.scan_planning import (
     plan_supported_audio_paths,
 )
 from xfinaudio.metadata.mixedinkey_contract import PARSED_TAG_KEYS, parse_mixedinkey_tags
+from xfinaudio.metadata.serato_beatgrid import parse_serato_beatgrid
 
 LOGGER = logging.getLogger(__name__)
 
@@ -280,6 +281,8 @@ def _build_record(
     spectral_profile: SpectralProfile | None,
 ) -> TrackRecord:
     """Build one track record from already-read metadata."""
+    # Decoded from the full tag dict before the allowlist drops the blob.
+    grid = parse_serato_beatgrid(raw_metadata)
     return TrackRecord(
         path=str(path),
         **raw_metadata.get("__audio_properties__", {}),
@@ -294,6 +297,9 @@ def _build_record(
         duration=duration,
         genre=metadata.genre,
         release_year=metadata.release_year,
+        tempo_variable=grid is not None and grid.is_variable_tempo,
+        tempo_marker_count=None if grid is None else grid.marker_count,
+        serato_bpm=None if grid is None else grid.terminal_bpm,
         tags=metadata.tags,
         metadata_status="complete" if metadata.is_complete else "incomplete",
         missing_required_fields=metadata.missing_required_fields,

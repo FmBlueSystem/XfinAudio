@@ -37,6 +37,12 @@ class TrackRecord(BaseModel):
     # Optional and informational: excluded from metadata_status and
     # missing_required_fields so no completeness gate changes behavior.
     release_year: int | None = None
+    # Serato beatgrid facts (metadata/serato_beatgrid.py). Informational like
+    # release_year: never part of metadata_status. ``tempo_variable`` is True
+    # when Serato's grid has more than one marker; None counts mean no grid.
+    tempo_variable: bool = False
+    tempo_marker_count: int | None = Field(default=None, ge=1)
+    serato_bpm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     tags: list[str] = Field(default_factory=list)
     metadata_status: MetadataStatus = "incomplete"
     missing_required_fields: list[str] = Field(default_factory=list)
