@@ -1356,7 +1356,7 @@ wheels = [
 
 [[package]]
 name = "xfinaudio"
-version = "2.41.0"
+version = "2.42.0"
 source = { editable = "." }
 dependencies = [
     { name = "essentia" },
