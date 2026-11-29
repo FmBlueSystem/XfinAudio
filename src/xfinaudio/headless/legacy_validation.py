@@ -49,14 +49,21 @@ def memory_database(content: bytes):
 
 
 def validate_schema(
-    source: sqlite3.Connection, target: sqlite3.Connection, tables: set[str], version: int | tuple[int, ...]
+    source: sqlite3.Connection,
+    target: sqlite3.Connection,
+    tables: set[str],
+    version: int | tuple[int, ...],
+    optional: frozenset[str] = frozenset(),
 ) -> None:
+    """``optional`` tables may be present; they are checked like the others but never imported."""
     source_version = source.execute("PRAGMA user_version").fetchone()[0]
     if source_version not in ((version,) if isinstance(version, int) else version):
         raise invalid()
     objects = source.execute("SELECT type,name,tbl_name,sql FROM sqlite_master").fetchall()
-    if {row["name"] for row in objects if row["type"] == "table"} != tables:
+    found = {row["name"] for row in objects if row["type"] == "table"}
+    if found - optional != tables:
         raise invalid()
+    tables = tables | (found & optional)
     permitted = {(row[0], row[1], row[2]) for row in target.execute("SELECT type,name,tbl_name FROM sqlite_master")}
     if any((row["type"], row["name"], row["tbl_name"]) not in permitted for row in objects):
         raise invalid()
@@ -107,7 +114,11 @@ def rebuild_tracks(content: bytes | None) -> tuple[bytes, int, int]:
         rows, cached = [], 0
         if content is not None:
             with memory_database(content) as source:
-                validate_schema(source, target, {"tracks"}, (5, 6, 7, 8, 9))
+                # The «no se pueden analizar» marker belongs to the machine whose file
+                # identities it records, so it is accepted but not carried over.
+                validate_schema(
+                    source, target, {"tracks"}, (5, 6, 7, 8, 9), optional=frozenset({"profile_decode_failures"})
+                )
                 rows = bounded_rows(source, "tracks", MAX_TRACKS)
                 for row in rows:
                     valid_path(row["path"])

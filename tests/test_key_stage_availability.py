@@ -38,6 +38,16 @@ class _Repository:
 
         return update
 
+    # The decode-failure marker store; these tests keep nothing across instances.
+    def load_decode_failures(self) -> dict[str, Any]:
+        return {}
+
+    def record_decode_failure(self, path: str, stage: str, identity: tuple[object, ...]) -> int:
+        return 0
+
+    def clear_decode_failure(self, path: str, stage: str) -> None:
+        pass
+
 
 class _Sink:
     def invalidate(self) -> None:
