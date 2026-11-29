@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  GOOD_TRANSITION_MIN, WEAK_TRANSITION_BELOW, pendingReviewChecks, reviewFix, transitionQuality, transitionScoresOf,
+  GOOD_TRANSITION_MIN, WEAK_TRANSITION_BELOW, pendingReviewChecks, reviewNoticeCount, reviewFix, transitionQuality, transitionScoresOf,
 } from '../renderer/review-facts.ts';
 
 test('transition quality reuses the readiness average-score threshold and labels each band', () => {
@@ -48,4 +48,16 @@ test('only checks that are not ready are pending, in core order, and a fieldless
   for (const value of [null, {}, { readinessChecks: undefined }, { readinessChecks: [] }, { readinessChecks: 'x' }, { readinessChecks: [{ label: 'x' }] }, { readinessChecks: [null] }]) {
     assert.deepEqual(pendingReviewChecks(value), [], JSON.stringify(value));
   }
+});
+
+test('T10: the notice count adds the readiness checks that need review to the warnings, never the blocked or ready ones', () => {
+  const checks = [
+    { label: 'Compatibilidad armónica', status: 'needs_review', detail: '7 transiciones' },
+    { label: 'Rango de BPM', status: 'needs_review', detail: '29 %' },
+    { label: 'Metadatos requeridos', status: 'blocked', detail: 'Faltan' },
+    { label: 'Tamaño de la lista', status: 'ready', detail: '20 pistas' },
+  ];
+  assert.equal(reviewNoticeCount({ warnings: ['Espectral'], readinessChecks: checks }), 3);
+  assert.equal(reviewNoticeCount({ warnings: ['Espectral'] }), 1, 'a core without checks counts the warnings as before');
+  assert.equal(reviewNoticeCount(null), 0);
 });

@@ -464,3 +464,16 @@ test('«Resolver repetidos» on the duplicate warning resolves in one step and u
     assert.equal(all(f.get('review-table')).filter(node=>node.textContent==='Repetida').length,2);
   }finally{f.restore();}
 });
+
+test('T10: a variant card counts its readiness checks that need review with its warnings',async()=>{
+ const pending=['Continuidad de BPM','Continuidad de energía','Duración de las pistas','Avisos de transición'].map(label=>({label,status:'needs_review',detail:'Revisa'}));
+ const variants=plan().variants.map(variant=>variant.name==='balanced'?{...variant,readiness:'needs_review',warnings:['Espectral']}:variant.name==='safe'?{...variant,readiness:'needs_review',readinessChecks:[pending[0]]}:variant);
+ const f=await fixture({generatePrep:async()=>detailed({planId:'plan',variants,readiness:'needs_review',warnings:['Espectral'],readinessChecks:[...pending,{label:'Metadata',status:'ready',detail:'Complete'}]})});
+ try{
+  await f.generate();
+  const card=name=>text(f.nodes().find(node=>node.children.includes(variantButton(f,name))));
+  assert.match(card('balanced'),/2 pistas · 5 avisos · 0 bloqueos/,'the reviewed variant adds its 4 pending checks to its 1 warning');
+  assert.match(card('safe'),/2 pistas · 1 avisos · 0 bloqueos/,'a variant that publishes its own checks counts them');
+  assert.match(card('adventurous'),/2 pistas · 0 avisos · 0 bloqueos/);
+ }finally{f.restore();}
+});

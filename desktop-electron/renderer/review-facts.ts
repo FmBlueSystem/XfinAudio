@@ -42,7 +42,10 @@ const regenerateFix = 'Vuelve a generar con otra cantidad o con otras pistas obl
 const fixes: Record<string, { fix: string | null; action: 'metadata' | 'duplicates' | null }> = {
   'Metadatos requeridos': { fix: null, action: 'metadata' },
   'Continuidad de BPM': { fix: mixFix, action: null },
+  'Rango de BPM': { fix: 'Quita o mueve las pistas de los extremos de tempo si no quieres que el BPM cambie tanto en el set.', action: null },
+  'Compatibilidad armónica': { fix: mixFix, action: null },
   'Continuidad de energía': { fix: mixFix, action: null },
+  'Pistas muy largas': { fix: 'Cambia la pista muy larga por una versión más corta, o quítala si el set queda bien sin ella.', action: null },
   'Duración de las pistas': { fix: 'Cambia la versión corta por su versión extendida, o quítala si el set queda bien sin ella.', action: null },
   'Avisos de transición': { fix: mixFix, action: null },
   'Puntuación media de transición': { fix: mixFix, action: null },
@@ -63,4 +66,14 @@ export function pendingReviewChecks(value: unknown): ReviewCheckFix[] {
   return checks
     .filter((check): check is ReviewCheckFact => typeof check?.label === 'string' && typeof check.detail === 'string' && check.status !== 'ready')
     .map(reviewFix);
+}
+
+/**
+ * The «avisos» of a review headline: its warnings plus the readiness checks that need review (T10).
+ * Blocked checks are counted as «bloqueos» elsewhere; a payload without checks counts its warnings only.
+ */
+export function reviewNoticeCount(value: unknown): number {
+  const { warnings, readinessChecks } = (value ?? {}) as { warnings?: unknown; readinessChecks?: unknown };
+  const pending = Array.isArray(readinessChecks) ? readinessChecks.filter((check) => check?.status === 'needs_review').length : 0;
+  return (Array.isArray(warnings) ? warnings.length : 0) + pending;
 }

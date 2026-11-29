@@ -2,6 +2,7 @@ import type { GeneratedReviewController, ReplacementCandidate, ReviewCandidates,
 import { keyDoubtMarker } from './key-doubt-view.js';
 import { formatDuration, type Track } from './model.js';
 import { localizeReviewNotice } from './workflow.js';
+import { reviewNoticeCount } from './review-facts.js';
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => { const node = document.createElement(tag); node.textContent = text; node.className = cls; return node; };
 const score = (value: number | null): string => value === null ? 'Sin dato' : value.toLocaleString('es', { maximumFractionDigits: 3 });
 const two = (value: number): string => value.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -140,7 +141,7 @@ export function createGeneratedReviewView(root: HTMLElement, controller: Generat
     alert.hidden = !controller.error; alert.textContent = controller.error;
     historyStatus.hidden = !controller.status; historyStatus.textContent = controller.status ?? '';
     undo.disabled = blocked || !controller.canUndo; redo.disabled = blocked || !controller.canRedo;
-    summary.textContent = `${readiness[controller.snapshot.readiness]} · ${controller.snapshot.warnings.length} avisos · ${controller.snapshot.blockers.length} bloqueos`;
+    summary.textContent = `${readiness[controller.snapshot.readiness]} · ${reviewNoticeCount({ warnings: controller.snapshot.warnings, readinessChecks: details?.readinessChecks })} avisos · ${controller.snapshot.blockers.length} bloqueos`;
     load.hidden = Boolean(details); load.disabled = blocked;
     if (details !== renderedDetails) {
       renderedDetails = details; evidenceBody.replaceChildren(); notices.replaceChildren();

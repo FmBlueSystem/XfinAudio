@@ -168,7 +168,7 @@ test('known readiness states use Spanish and raw engine summary stays inside evi
     f.controller.details = { ...f.controller.details, readinessSummary: 'Raw engine summary', readinessChecks: [
       { label: 'Metadata', status: 'ready', detail: 'Complete' }, { label: 'BPM', status: 'needs_review', detail: 'Review jump' }, { label: 'Missing', status: 'blocked', detail: 'Unavailable' },
     ] }; f.render();
-    assert.match(text(f.get('review-readiness-summary')), /Revisión recomendada.*1 avisos.*0 bloqueos/);
+    assert.match(text(f.get('review-readiness-summary')), /Revisión recomendada.*2 avisos.*0 bloqueos/);
     assert.doesNotMatch(text(f.get('review-readiness-summary')), /Raw engine/);
     assert.match(text(f.get('review-evidence')), /Raw engine summary/);
     for (const label of ['Lista para revisar', 'Revisión recomendada', 'Necesita atención']) assert.ok(text(f.get('review-evidence')).includes(label), label);
@@ -276,5 +276,20 @@ test('candidate listen buttons carry the track id and title and start from the p
     assert.equal(playing.dataset.trackId, 'e'); assert.equal(playing.dataset.trackTitle, 'Spare e');
     assert.equal(idle.textContent, '▶'); assert.equal(idle.attrs['aria-label'], 'Escuchar Spare d');
     assert.equal(playing.textContent, 'Ⅱ'); assert.equal(playing.attrs['aria-label'], 'Pausar Spare e');
+  } finally { f.restore(); }
+});
+
+test('T10: the review headline counts the readiness checks that need review together with the warnings', () => {
+  const f = fixture(); try {
+    f.controller.details = { ...f.controller.details, readinessChecks: [
+      { label: 'Continuidad de BPM', status: 'needs_review', detail: 'Salto 4.82%' },
+      { label: 'Continuidad de energía', status: 'needs_review', detail: '2 niveles' },
+      { label: 'Duración de las pistas', status: 'needs_review', detail: 'Edit 2:40' },
+      { label: 'Avisos de transición', status: 'needs_review', detail: '9 aviso(s)' },
+      { label: 'Metadatos requeridos', status: 'ready', detail: 'Completos' },
+    ] }; f.render();
+    assert.equal(text(f.get('review-readiness-summary')).trim(), 'Revisión recomendada · 5 avisos · 0 bloqueos');
+    f.controller.details = null; f.render();
+    assert.equal(text(f.get('review-readiness-summary')).trim(), 'Revisión recomendada · 1 avisos · 0 bloqueos', 'without readiness checks only the warnings count, as before');
   } finally { f.restore(); }
 });

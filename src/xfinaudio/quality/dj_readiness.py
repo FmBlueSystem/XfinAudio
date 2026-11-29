@@ -12,14 +12,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from xfinaudio.audio.key_estimate import key_doubt_alternatives, key_doubt_text
 from xfinaudio.exporting.csv_safety import spreadsheet_safe_text
 from xfinaudio.exporting.serato_crate import SeratoExportPlan, validate_serato_crate_file
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.metadata.tempo import is_valid_bpm
 from xfinaudio.quality.duplicate_tracks import find_duplicate_groups, format_duplicate_detail
 from xfinaudio.quality.recommendation_quality import RecommendationQualityReport
+from xfinaudio.recommendation.camelot import score_camelot_transition
 from xfinaudio.recommendation.playlist_service import MAX_ADJACENT_BPM_DIFFERENCE_PERCENT, PlaylistRecommendation
-from xfinaudio.recommendation.scoring import bpm_difference_percent, effective_energy_delta
+from xfinaudio.recommendation.scoring import bpm_difference_percent, effective_energy_delta, normalized_bpm_pair
 
 LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +48,21 @@ MAX_ADJACENT_ENERGY_JUMP = 1
 SHORT_TRACK_MAX_SECONDS = 180.0
 LONG_SET_MEDIAN_MIN_SECONDS = 300.0
 _MAX_NAMED_SHORT_TRACKS = 5
+
+# Very long tracks (T10): an 18:09 medley sat in a set whose median ran ~5-6 min
+# and no check named it. 12:00 is twice the typical 6-minute extended mix, so
+# extended and club mixes (5-10 min) stay quiet; a set made of long mixes (median
+# over 12:00) stays quiet too, mirroring the all-edits rule above.
+LONG_TRACK_MIN_SECONDS = 720.0
+
+# Overall BPM drift (T10): a list walked from 115.7 to 149.8 BPM (29 %) with
+# every neighbour step under 5 %, so the adjacent check never saw it. 15 % is
+# about one genre band (house 120-128, techno 125-140 spans ~12 %): a deliberate
+# ramp inside a genre stays quiet, a drift into another genre's tempo is named.
+MAX_SET_BPM_DRIFT_PERCENT = 15.0
+
+# A clash is a neighbour pair whose keys score 0 under ``score_camelot_transition``.
+_MAX_NAMED_KEY_CLASHES = 5
 
 
 class DjReadinessCheck(BaseModel):
@@ -84,8 +101,11 @@ def build_dj_readiness_report(
         _metadata_check(recommendation),
         _duplicate_tracks_check(recommendation),
         _bpm_continuity_check(recommendation),
+        _bpm_drift_check(recommendation),
+        _key_clash_check(recommendation),
         _energy_continuity_check(recommendation),
         _track_length_check(recommendation),
+        _long_track_check(recommendation),
         _transition_warning_check(recommendation),
         _average_score_check(quality_report, min_average_transition_score),
     ]
@@ -253,6 +273,83 @@ def _bpm_continuity_check(recommendation: PlaylistRecommendation) -> DjReadiness
     )
 
 
+def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck:
+    """Flag a set whose slowest and fastest tempos sit far apart, even when every step is small."""
+    bpms = [float(track.bpm or 0.0) for track in recommendation.ordered_tracks if is_valid_bpm(track.bpm)]
+    if len(bpms) < 2:
+        return DjReadinessCheck(
+            label="Rango de BPM", status="ready", detail="Rango de BPM no disponible: hacen falta 2 tempos válidos"
+        )
+    # Half and double tempos fold onto the set's median tempo, the way bpm_difference_percent folds a pair.
+    reference = sorted(bpms)[len(bpms) // 2]
+    folded = []
+    for bpm in bpms:
+        folded_reference, folded_bpm = normalized_bpm_pair(reference, bpm)
+        folded.append(folded_bpm * reference / folded_reference)
+    lowest, highest = min(folded), max(folded)
+    drift = bpm_difference_percent(lowest, highest)
+    span = f"un {drift:.0f} % a lo largo del set (de {lowest:.1f} a {highest:.1f})"
+    if drift > MAX_SET_BPM_DRIFT_PERCENT:
+        return DjReadinessCheck(
+            label="Rango de BPM",
+            status="needs_review",
+            detail=(
+                f"El BPM se aleja {span}, por encima del {MAX_SET_BPM_DRIFT_PERCENT:.0f} % — "
+                "exportación permitida; revisa si quieres ese cambio de tempo"
+            ),
+        )
+    return DjReadinessCheck(
+        label="Rango de BPM",
+        status="ready",
+        detail=f"El BPM varía {span}, dentro del {MAX_SET_BPM_DRIFT_PERCENT:.0f} %",
+    )
+
+
+def _key_label(track: TrackRecord) -> str:
+    key = track.camelot_key or ""
+    alternatives = key_doubt_alternatives(track.camelot_key, track.key_estimate)
+    doubt = f", dudosa: {key_doubt_text(alternatives)}" if alternatives else ""
+    return f"{_track_name(track)} ({key}{doubt})"
+
+
+def _key_clash_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck:
+    """Name neighbour pairs whose stored keys do not combine under the Camelot rule."""
+    clashes: list[tuple[TrackRecord, TrackRecord]] = []
+    tracks = recommendation.ordered_tracks
+    for left, right in zip(tracks, tracks[1:], strict=False):
+        try:
+            if score_camelot_transition(left.camelot_key or "", right.camelot_key or "") == 0.0:
+                clashes.append((left, right))
+        except ValueError:
+            continue  # a missing or invalid key is the metadata check's to report
+    if not clashes:
+        return DjReadinessCheck(
+            label="Compatibilidad armónica",
+            status="ready",
+            detail="Todas las transiciones tienen tonalidades que combinan",
+        )
+    count = len(clashes)
+    noun = "transición" if count == 1 else "transiciones"
+    joined = _join_names(
+        [f"{_key_label(left)} → {_key_label(right)}" for left, right in clashes], _MAX_NAMED_KEY_CLASHES
+    )
+    doubtful = sum(
+        1 for pair in clashes if any(key_doubt_alternatives(track.camelot_key, track.key_estimate) for track in pair)
+    )
+    doubt_note = ""
+    if doubtful:
+        verb = "combine" if doubtful == 1 else "combinen"
+        doubt_note = f"{doubtful} con tonalidad dudosa, puede que sí {verb}; "
+    return DjReadinessCheck(
+        label="Compatibilidad armónica",
+        status="needs_review",
+        detail=(
+            f"{count} {noun} con tonalidades que no combinan: {joined} — "
+            f"{doubt_note}exportación permitida; revisa esas mezclas antes de tocar en directo"
+        ),
+    )
+
+
 def _max_energy_jump(recommendation: PlaylistRecommendation) -> int:
     # Two answers to the same transition question are worse than either one.
     return max(
@@ -297,8 +394,19 @@ def _minutes(seconds: float) -> str:
     return f"{whole // 60}:{whole % 60:02d}"
 
 
-def _track_length_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck:
-    """Flag short edits inside a set of long tracks, naming each short track once (T4 per-track counting)."""
+def _track_name(track: TrackRecord) -> str:
+    return track.title or Path(track.path).stem
+
+
+def _join_names(names: list[str], limit: int) -> str:
+    """«a, b y c», showing at most ``limit`` names and then «N más»."""
+    if len(names) > limit:
+        names = [*names[:limit], f"{len(names) - limit} más"]
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} y {names[-1]}"
+
+
+def _known_durations(recommendation: PlaylistRecommendation) -> tuple[list[TrackRecord], float]:
+    """One entry per file with a known duration, and the median of those durations."""
     # One entry per file: a repeated track counts once, for the median and for the names.
     seen: set[str] = set()
     known: list[TrackRecord] = []
@@ -315,6 +423,12 @@ def _track_length_check(recommendation: PlaylistRecommendation) -> DjReadinessCh
         if len(durations) % 2
         else (durations[middle - 1] + durations[middle]) / 2
     )
+    return known, median
+
+
+def _track_length_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck:
+    """Flag short edits inside a set of long tracks, naming each short track once (T4 per-track counting)."""
+    known, median = _known_durations(recommendation)
     short: list[TrackRecord] = []
     if median > LONG_SET_MEDIAN_MIN_SECONDS:
         short = [track for track in known if float(track.duration or 0.0) < SHORT_TRACK_MAX_SECONDS]
@@ -324,10 +438,9 @@ def _track_length_check(recommendation: PlaylistRecommendation) -> DjReadinessCh
             status="ready",
             detail="Duraciones parecidas: no hay versiones cortas en un set de pistas largas",
         )
-    names = [f"{track.title or Path(track.path).stem} {_minutes(float(track.duration or 0.0))}" for track in short]
-    if len(names) > _MAX_NAMED_SHORT_TRACKS:
-        names = [*names[:_MAX_NAMED_SHORT_TRACKS], f"{len(names) - _MAX_NAMED_SHORT_TRACKS} más"]
-    joined = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} y {names[-1]}"
+    joined = _join_names(
+        [f"{_track_name(track)} {_minutes(float(track.duration or 0.0))}" for track in short], _MAX_NAMED_SHORT_TRACKS
+    )
     count = len(short)
     versions, swap = ("versión corta", "cámbiala") if count == 1 else ("versiones cortas", "cámbialas")
     return DjReadinessCheck(
@@ -336,6 +449,33 @@ def _track_length_check(recommendation: PlaylistRecommendation) -> DjReadinessCh
         detail=(
             f"Hay {count} {versions} (menos de {_minutes(SHORT_TRACK_MAX_SECONDS)}) en un set de pistas largas: "
             f"{joined} — exportación permitida; {swap} por la versión extendida si quieres duraciones parecidas"
+        ),
+    )
+
+
+def _long_track_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck:
+    """Flag very long tracks (a medley, a full mix) inside a set of shorter tracks, each named once."""
+    known, median = _known_durations(recommendation)
+    long: list[TrackRecord] = []
+    if median <= LONG_TRACK_MIN_SECONDS:
+        long = [track for track in known if float(track.duration or 0.0) > LONG_TRACK_MIN_SECONDS]
+    if not long:
+        return DjReadinessCheck(
+            label="Pistas muy largas",
+            status="ready",
+            detail="Duraciones parecidas: no hay pistas muy largas en un set de pistas más cortas",
+        )
+    joined = _join_names(
+        [f"{_track_name(track)} {_minutes(float(track.duration or 0.0))}" for track in long], _MAX_NAMED_SHORT_TRACKS
+    )
+    count = len(long)
+    tracks, swap = ("pista muy larga", "cámbiala") if count == 1 else ("pistas muy largas", "cámbialas")
+    return DjReadinessCheck(
+        label="Pistas muy largas",
+        status="needs_review",
+        detail=(
+            f"Hay {count} {tracks} (más de {_minutes(LONG_TRACK_MIN_SECONDS)}) en un set de pistas más cortas: "
+            f"{joined} — exportación permitida; {swap} por una versión más corta si quieres duraciones parecidas"
         ),
     )
 

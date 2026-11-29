@@ -109,3 +109,78 @@ def test_a_median_at_five_minutes_or_unknown_durations_never_warn() -> None:
         check = _check(tracks)
         assert check is not None
         assert check.status == "ready"
+
+
+LONG_LABEL = "Pistas muy largas"
+
+
+def _long_check(tracks: list[TrackRecord]) -> DjReadinessCheck | None:
+    transitions = [score_transition(left, right) for left, right in zip(tracks, tracks[1:], strict=False)]
+    recommendation = PlaylistRecommendation(
+        ordered_tracks=tracks,
+        transition_scores=transitions,
+        strategy=default_strategy_registry().get("build"),
+        warnings=[],
+        applied_controls={},
+        optimizer="manual-test",
+        total_score=sum(score.total_score for score in transitions),
+    )
+    report = build_dj_readiness_report(recommendation, build_quality_report(recommendation))
+    return next((check for check in report.checks if check.label == LONG_LABEL), None)
+
+
+def test_an_eighteen_minute_medley_is_named_and_the_short_edit_check_is_unchanged() -> None:
+    tracks = [
+        _track("/m/a.flac", "Long A", 400.0),
+        _track("/m/medley.flac", "Megamix Medley", 1089.0),
+        _track("/m/b.flac", "Long B", 420.0),
+        _track("/m/edit.flac", "Edit", 160.0),
+        _track("/m/c.flac", "Long C", 380.0),
+    ]
+
+    long_check = _long_check(tracks)
+    short_check = _check(tracks)
+
+    assert long_check is not None
+    assert long_check.status == "needs_review"
+    assert long_check.detail == (
+        "Hay 1 pista muy larga (más de 12:00) en un set de pistas más cortas: Megamix Medley 18:09 — "
+        "exportación permitida; cámbiala por una versión más corta si quieres duraciones parecidas"
+    )
+    assert short_check is not None
+    assert short_check.detail == (
+        "Hay 1 versión corta (menos de 3:00) en un set de pistas largas: Edit 2:40 — "
+        "exportación permitida; cámbiala por la versión extendida si quieres duraciones parecidas"
+    )
+
+
+def test_two_long_tracks_use_the_plural_and_twelve_minutes_exactly_is_not_long() -> None:
+    tracks = [
+        _track("/m/a.flac", "A", 300.0),
+        _track("/m/x.flac", "X", 800.0),
+        _track("/m/b.flac", "B", 320.0),
+        _track("/m/at.flac", "At Line", 720.0),
+        _track("/m/y.flac", "Y", 900.0),
+        _track("/m/c.flac", "C", 340.0),
+        _track("/m/d.flac", "D", 360.0),
+    ]
+
+    check = _long_check(tracks)
+
+    assert check is not None
+    assert check.status == "needs_review"
+    assert check.detail.startswith(
+        "Hay 2 pistas muy largas (más de 12:00) en un set de pistas más cortas: X 13:20 y Y 15:00 — "
+    )
+    assert check.detail.endswith("cámbialas por una versión más corta si quieres duraciones parecidas")
+
+
+def test_a_set_of_long_mixes_or_of_normal_tracks_is_ready() -> None:
+    all_long = [_track(f"/m/{n}.flac", f"Mix {n}", 800.0 + n * 60) for n in range(4)]
+    normal = [_track(f"/m/{n}.flac", f"T{n}", 300.0 + n * 30) for n in range(4)]
+
+    for tracks in (all_long, normal):
+        check = _long_check(tracks)
+        assert check is not None
+        assert check.status == "ready"
+        assert check.detail == "Duraciones parecidas: no hay pistas muy largas en un set de pistas más cortas"
