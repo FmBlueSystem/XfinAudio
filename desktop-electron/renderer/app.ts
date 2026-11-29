@@ -1082,7 +1082,7 @@ function renderTable(target: string, tracks: Track[], transitions: number[] | nu
       const replace = repeated.replace;
       const swap = make('button', 'Reemplazar', 'button subtle track-replace');
       swap.type = 'button'; swap.id = `review-replace-${index}`; swap.dataset.mutation = '';
-      swap.disabled = !coreAvailable || gate.busy;
+      swap.disabled = !coreAvailable || gate.busy || Boolean(reviewEditor?.pending);
       swap.setAttribute('aria-label', `Reemplazar ${track.title}`);
       swap.addEventListener('click', () => replace(track));
       action.append(swap);

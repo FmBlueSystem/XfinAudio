@@ -432,6 +432,18 @@ test('repeated rows carry a «Repetida» badge and a «Reemplazar» row action t
     assert.deepEqual(f.calls.find(([kind])=>kind==='reviewSwap')[1],{reviewId:'review',trackId:tracks[1].id,replacementTrackId:'c'.repeat(64)});
   }finally{f.restore();}
 });
+test('the row «Reemplazar» stays disabled while its candidate request is in flight',async()=>{
+  let release;const held=new Promise(resolve=>{release=resolve;});
+  const f=await fixture({generatePrep:async()=>repeated(),reviewCandidates:async(input)=>{await held;return offeredList(input);},reviewSwap:async()=>detailed({reviewId:'swapped'})});
+  try{
+    await f.generate();
+    assert.equal(f.get('review-replace-1').disabled,false);
+    f.click('review-replace-1');await settle();
+    assert.equal(f.get('review-replace-1').disabled,true,'a pending candidate request disables the row action');
+    release();await settle();
+    assert.equal(f.get('review-replace-1').disabled,false,'the action returns once the request settles');
+  }finally{f.restore();}
+});
 test('a list without repeats shows no badge and no row action',async()=>{
   const f=await fixture({reviewCandidates:async(input)=>offeredList(input)});
   try{await f.generate();const table=f.get('review-table');assert.equal(all(table).some(node=>node.textContent==='Repetida'),false);assert.equal(all(table).some(node=>/^review-replace-/.test(node.id??'')),false);}finally{f.restore();}
