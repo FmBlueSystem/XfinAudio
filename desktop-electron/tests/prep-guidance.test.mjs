@@ -50,6 +50,12 @@ test('S8: no question for an opening with no year, or when the period already is
   for (const year of [null, undefined, 0, 1850, 1982.5]) assert.equal(eraPrompt(year, '1989', '1999'), null);
   assert.equal(eraPrompt(1982, '1980', '1989'), null);
 });
+test('S8: the decade offered never runs past 2100', () => {
+  assert.deepEqual(eraPrompt(2100, '', '').choices[0], { action: 'decade', label: 'Usar 2100–2100', yearMin: '2100', yearMax: '2100' });
+  assert.equal(eraPrompt(2100, '', '').question, 'La pista de apertura es de 2100. ¿Usar su década (2100–2100)?');
+  assert.equal(eraPrompt(2100, '2100', '2100'), null);
+  assert.equal(eraPrompt(2099, '', '').choices[0].yearMax, '2099');
+});
 test('S9: the summary labels its parts and uses the Spanish strategy name', () => {
   const fields = { name: '90s', count: '20', minutes: '', role: '', start: '', end: '', genre: 'Pop & Dance', strategy: 'peak_time', required: [], excluded: [] };
   assert.equal(prepSummaries(fields, false, strategyLabel).music, 'Estrategia: Hora punta · Género: Pop & Dance · Nombre: 90s');
@@ -65,9 +71,10 @@ test('S10: the generating line names the variants, the engine step and the elaps
 });
 test('S11: the spectral changes read as plain Spanish with the raw codes kept as detail', () => {
   const raw = 'Cambios espectrales: MIXED→GREEN (1 vez), RED→BLUE (3 veces)';
-  assert.deepEqual(spectralNotice(raw), { plain: 'El color del sonido cambia 4 veces en la lista: 1 vez de mezclado a verde y 3 veces de rojo a azul.', detail: raw });
-  assert.equal(spectralNotice('Cambios espectrales: red→blue (2 veces)').plain, 'El color del sonido cambia 2 veces en la lista: 2 veces de rojo a azul.');
-  assert.equal(spectralNotice('Cambios espectrales: GREEN→MIXED (1 vez)').plain, 'El color del sonido cambia 1 vez en la lista: 1 vez de verde a mezclado.');
+  assert.deepEqual(spectralNotice(raw), { plain: 'El color del sonido cambia 4 veces en la lista: 1 vez de mezclado a verde y 3 veces de rojo a azul (mezclado: sin banda dominante, verde: medios, rojo: graves, azul: agudos).', detail: raw });
+  assert.equal(spectralNotice('Cambios espectrales: red→blue (2 veces)').plain, 'El color del sonido cambia 2 veces en la lista: 2 veces de rojo a azul (rojo: graves, azul: agudos).');
+  assert.equal(spectralNotice('Cambios espectrales: GREEN→MIXED (1 vez)').plain, 'El color del sonido cambia 1 vez en la lista: 1 vez de verde a mezclado (verde: medios, mezclado: sin banda dominante).');
+  assert.equal(spectralNotice('Cambios espectrales: PURPLE→RED (1 vez)').plain, 'El color del sonido cambia 1 vez en la lista: 1 vez de otro color a rojo (rojo: graves).');
   assert.equal(spectralNotice('Tonalidad Camelot inválida'), null);
   assert.equal(localizeReviewNotice(raw), spectralNotice(raw).plain);
 });

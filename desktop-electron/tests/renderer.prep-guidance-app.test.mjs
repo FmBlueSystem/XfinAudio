@@ -157,7 +157,7 @@ test('S11: the review explains spectral changes in plain Spanish and keeps the c
     const nodes = descendants(f.get('review-alerts'));
     const item = nodes.find((node) => node.tagName === 'li' && /color del sonido/.test(text(node)));
     assert.ok(item, 'the warning is listed');
-    assert.equal(item.children[0].textContent, 'El color del sonido cambia 4 veces en la lista: 1 vez de mezclado a verde y 3 veces de rojo a azul.');
+    assert.equal(item.children[0].textContent, 'El color del sonido cambia 4 veces en la lista: 1 vez de mezclado a verde y 3 veces de rojo a azul (mezclado: sin banda dominante, verde: medios, rojo: graves, azul: agudos).');
     const detail = item.children.find((node) => node.tagName === 'details');
     assert.ok(detail, 'the raw codes sit behind a disclosure');
     assert.equal(detail.children[0].textContent, 'más detalle');

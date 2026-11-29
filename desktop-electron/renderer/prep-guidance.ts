@@ -36,7 +36,8 @@ function periodLabel(yearMin: string, yearMax: string): string {
  */
 export function eraPrompt(year: number | null | undefined, yearMin: string, yearMax: string): EraPrompt | null {
   if (!validYear(year)) return null;
-  const from = String(Math.floor(year / 10) * 10), to = String(Math.floor(year / 10) * 10 + 9);
+  // The decade never runs past the last valid year (2100 offers 2100–2100, not 2100–2109).
+  const from = String(Math.floor(year / 10) * 10), to = String(Math.min(Math.floor(year / 10) * 10 + 9, 2100));
   const min = yearMin.trim(), max = yearMax.trim();
   if (min === from && max === to) return null;
   const choices: EraChoice[] = [{ action: 'decade', label: `Usar ${from}–${to}`, yearMin: from, yearMax: to }];

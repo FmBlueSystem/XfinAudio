@@ -91,6 +91,11 @@ const reviewNotices:[RegExp,(...parts:string[])=>string][]=[
 ];
 /** S11: the spectral colours the core names (audio/spectral_profile.py), in plain Spanish. */
 const spectralColours:Record<string,string>={RED:'rojo',GREEN:'verde',BLUE:'azul',MIXED:'mezclado'};
+/**
+ * What each colour means: the dominant band of the mel energy (audio/spectral_profile.py,
+ * _RED_MAX_HZ 250 Hz and _GREEN_MAX_HZ 2000 Hz); MIXED is no band above its threshold.
+ */
+const spectralMeanings:Record<string,string>={RED:'graves',GREEN:'medios',BLUE:'agudos',MIXED:'sin banda dominante'};
 const times=(count:number):string=>`${count} ${count===1?'vez':'veces'}`;
 /**
  * «Cambios espectrales: MIXED→GREEN (1 vez), …» (playlist_service.py `_spectral_jump_warnings`)
@@ -98,14 +103,19 @@ const times=(count:number):string=>`${count} ${count===1?'vez':'veces'}`;
  */
 export function spectralNotice(message:string):{plain:string;detail:string}|null {
   const match=/^Cambios espectrales: (.+)$/.exec(message);if(!match)return null;
-  const shifts:string[]=[];let total=0;
+  const shifts:string[]=[];const seen:string[]=[];let total=0;
+  const colour=(raw:string):string=>{
+    const code=raw.toUpperCase();if(!(code in spectralColours))return 'otro color';
+    if(!seen.includes(code))seen.push(code);return spectralColours[code];
+  };
   for(const part of match[1].split(/,\s*/)){
     const shift=/^(\w+)→(\w+) \((\d+) (?:vez|veces)\)$/.exec(part.trim());if(!shift)return null;
-    const colour=(code:string):string=>spectralColours[code.toUpperCase()]??code.toLowerCase();const count=Number(shift[3]);total+=count;
+    const count=Number(shift[3]);total+=count;
     shifts.push(`${times(count)} de ${colour(shift[1])} a ${colour(shift[2])}`);
   }
   const list=shifts.length>1?`${shifts.slice(0,-1).join(', ')} y ${shifts[shifts.length-1]}`:shifts[0];
-  return {plain:`El color del sonido cambia ${times(total)} en la lista: ${list}.`,detail:message};
+  const legend=seen.length?` (${seen.map((code)=>`${spectralColours[code]}: ${spectralMeanings[code]}`).join(', ')})`:'';
+  return {plain:`El color del sonido cambia ${times(total)} en la lista: ${list}${legend}.`,detail:message};
 }
 export function localizeReviewNotice(message:string):string {
   const spectral=spectralNotice(message);if(spectral)return spectral.plain;
