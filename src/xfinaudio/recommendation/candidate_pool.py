@@ -13,9 +13,10 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections.abc import Mapping
 
-from xfinaudio.library.duplicate_grouping import duplicate_representative_sort_key, playlist_duplicate_group_key
+from xfinaudio.library.duplicate_grouping import duplicate_representative_sort_key
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.metadata.tempo import is_valid_bpm
+from xfinaudio.quality.duplicate_tracks import repeated_track_groups
 from xfinaudio.recommendation.camelot import score_camelot_transition
 from xfinaudio.recommendation.controls import DJControls, preserved_control_paths
 from xfinaudio.recommendation.familiarity import FamiliaritySignal
@@ -162,8 +163,12 @@ def dedupe_recommendation_duplicates(
 ) -> list[TrackRecord]:
     """Collapse near-duplicate title+artist versions to one representative each.
 
-    Uses `playlist_duplicate_group_key` (`xfinaudio.library.duplicate_grouping`)
-    — STRICTER than the Library screen's display-only duplicate filter's
+    Groups exactly what the readiness repeat check flags
+    (`xfinaudio.quality.duplicate_tracks.repeated_track_groups`, T11): the
+    candidate-pool key `playlist_duplicate_group_key` plus a folded doubled
+    title, a tolerated artist typo and the damaged-title recording rule, so a
+    generated list can never start out with a flagged repeat. That key is
+    STRICTER than the Library screen's display-only duplicate filter's
     grouping key: parenthetical descriptor content is ignored entirely, so
     e.g. "Too Hot (Clean)" and "Too Hot (Single Version)" are the same song
     for candidate-pool purposes (maintainer decision 2026-07-20). The Library
@@ -195,19 +200,11 @@ def dedupe_recommendation_duplicates(
     if protected_path is not None:
         preserve = preserve | {protected_path}
 
-    groups: dict[tuple[str, str], list[TrackRecord]] = {}
-    for record in records:
-        if record.metadata_status != "complete":
-            continue
-        key = playlist_duplicate_group_key(record.title, record.artist)
-        if key is None:
-            continue
-        groups.setdefault(key, []).append(record)
+    complete = [record for record in records if record.metadata_status == "complete"]
+    groups = [[complete[index] for index in members] for members in repeated_track_groups(complete)]
 
     suppressed: set[str] = set()
-    for group in groups.values():
-        if len(group) < 2:
-            continue
+    for group in groups:
         controls_in_group = [r for r in group if r.path in preserve]
         if controls_in_group:
             keep_paths = {r.path for r in controls_in_group}

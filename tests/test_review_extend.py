@@ -43,6 +43,7 @@ def engine_track(
     energy: int,
     title: str | None = None,
     artist: str = "Artist",
+    duration: float = 240,
 ) -> TrackRecord:
     return TrackRecord(
         path=path,
@@ -54,7 +55,7 @@ def engine_track(
         genre="House",
         tags=["Peak"],
         metadata_status="complete",
-        duration=240,
+        duration=duration,
     )
 
 
@@ -400,23 +401,33 @@ def test_a_bracketed_or_punctuated_title_that_starts_the_same_names_the_same_son
 
 
 @pytest.mark.parametrize(
-    ("listed_title", "listed_artist", "candidate_title", "candidate_artist"),
+    ("listed_title", "listed_artist", "candidate_title", "candidate_artist", "candidate_duration"),
     [
         # Same title prefix, another act: a cover is not a version.
-        ("Funkytown", "Lipps Inc", "Funky Town (Extended Version)", "Someone Else"),
+        ("Funkytown", "Lipps Inc", "Funky Town (Extended Version)", "Someone Else", 240),
         # Same act, but the shared prefix is shorter than six characters.
-        ("Love", "The B-52's", "Love Shack", "The B-52's"),
+        ("Love", "The B-52's", "Love Shack", "The B-52's", 250),
     ],
 )
 def test_a_title_prefix_from_another_artist_or_under_six_characters_is_still_added(
-    listed_title: str, listed_artist: str, candidate_title: str, candidate_artist: str
+    listed_title: str, listed_artist: str, candidate_title: str, candidate_artist: str, candidate_duration: float
 ) -> None:
-    """The same-song rule needs both the same act and at least six shared characters."""
+    """The same-song rule needs both the same act and at least six shared characters.
+
+    «Love Shack» is ten seconds longer than «Love»: at one length and tempo the readiness
+    check reads the pair as one damaged-title recording, which no list may repeat (T11).
+    """
     opening = engine_track("/opening.flac", bpm=120.0, key="8A", energy=5)
     listed = engine_track("/listed.flac", bpm=121.0, key="9A", energy=6, title=listed_title, artist=listed_artist)
     recommendation = pinned(opening, listed)
     candidate = engine_track(
-        "/candidate.flac", bpm=121.0, key="9A", energy=6, title=candidate_title, artist=candidate_artist
+        "/candidate.flac",
+        bpm=121.0,
+        key="9A",
+        energy=6,
+        title=candidate_title,
+        artist=candidate_artist,
+        duration=candidate_duration,
     )
 
     grown, _ = recommendation_extended(recommendation, [candidate], 3)

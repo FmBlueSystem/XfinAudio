@@ -57,9 +57,29 @@ Dolly Parton. Rule B needs both a duration and a BPM.
 
 ## Scope
 
-The tolerant artist comparison and the doubled-title fold apply only to the
-playlist repeat warning. The candidate-pool key and the Library screen's
-display filter keep their exact comparisons.
+Generation uses the same repeat rule as the warning, so a fresh list never
+starts out flagged. `quality/duplicate_tracks.py` exposes the rule once:
+`tracks_repeat` (one pair), `RepeatIndex` (which already-seen tracks a new track
+repeats) and `repeated_track_groups` (groups over a whole list). They use rules A
+and B exactly as above:
+
+- the candidate pool (`candidate_pool.dedupe_recommendation_duplicates`)
+  keeps one representative per repeat group, so the optimizer never sees two
+  versions of one song;
+- growing the list (`review.extend`) and fitting it to a period
+  (`review.fit_period`) skip any candidate the `RepeatIndex` of the list
+  flags;
+- the replacement candidates (`review.candidates`, «Resolver repetidos») never
+  offer a repeat of a track still in the list.
+
+`RepeatIndex` compares a track only with tracks that share its folded title
+(rule A), or that sit in the neighbouring duration and tempo cells (rule B, with
+the BPM on an octave circle so half time folds). The answer is the same as
+checking every pair, but grouping the whole library stays well under a second.
+
+`playlist_duplicate_group_key` stays exact. It is the base key that both rules
+build on. The Library screen's display filter (`duplicate_group_key`) is
+unchanged and still shows every version the library holds.
 
 ## Replacing repeats in «Revisar y exportar»
 

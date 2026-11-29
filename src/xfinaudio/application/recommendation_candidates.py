@@ -54,10 +54,14 @@ def plan_recommendation_candidates(
     FULL library before the interactive cap, so the capped pool contains
     strategy-viable candidates instead of arbitrary scan-order ones.
 
-    Near-duplicate title+artist versions are collapsed to one representative
-    each BEFORE the interactive cap (`dedupe_recommendation_duplicates`), so
-    the capped pool spends its slots on distinct versions instead of
-    duplicates. Control tracks are never removed by this step.
+    Every group of tracks the readiness repeat check would flag is collapsed to
+    one representative BEFORE the interactive cap
+    (`dedupe_recommendation_duplicates`, grouping with
+    `quality.duplicate_tracks.repeated_track_groups`, T11). That covers a doubled
+    title, an artist typo and a damaged-title copy of one recording, not only an
+    equal title+artist key. So the capped pool spends its slots on distinct songs
+    and a generated list never starts out flagged. Control tracks are never
+    removed by this step.
 
     ``protected_path`` carries an already-bound colour-gate anchor into a
     narrower pool so it survives dedupe and the cap without being re-resolved.
