@@ -52,19 +52,19 @@ class SavedList:
         }
 
 
-def assess_saved_list(tracks: Sequence[TrackRecord]) -> PlaylistEditAssessment:
-    """Score the saved order with the engine a generated list is scored with."""
-    return assess_playlist_edit([track.path for track in tracks], tracks)
+def assess_saved_list(tracks: Sequence[TrackRecord], *, spectral_cohesion: float) -> PlaylistEditAssessment:
+    """Score the saved order with the engine and cohesion a generated list is scored with."""
+    return assess_playlist_edit([track.path for track in tracks], tracks, spectral_cohesion=spectral_cohesion)
 
 
-def build_saved_list(name: str, tracks: Sequence[TrackRecord]) -> SavedList:
+def build_saved_list(name: str, tracks: Sequence[TrackRecord], *, spectral_cohesion: float) -> SavedList:
     """Bind the saved order to the synthetic single-variant plan a review requires.
 
     The engine refuses a list it cannot score (missing BPM, key or energy, or a
     blocked readiness report) with ``ValueError``; the core keeps such a playlist
     read-only instead of failing the open.
     """
-    assessment = assess_saved_list(tracks)
+    assessment = assess_saved_list(tracks, spectral_cohesion=spectral_cohesion)
     intent = DJSetIntent(
         name=name,
         target_track_count=min(max(len(tracks), MIN_PLAN_TRACK_COUNT), MAX_PLAN_TRACK_COUNT),

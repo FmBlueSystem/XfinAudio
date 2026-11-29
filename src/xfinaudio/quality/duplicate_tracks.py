@@ -4,13 +4,20 @@ Layer-neutral and read-only: groups `TrackRecord` values that are likely the
 same song or the same recording, so the DJ readiness report can flag repeats
 advisory-style (`needs_review`, never `blocked`). Two rules:
 
-- **Rule A — same song:** two tracks share the strict candidate-pool grouping
-  key (`playlist_duplicate_group_key`), the battle-tested normalizer that
-  strips `[DJ Edit]`, `(Single Version)`, `Mix by ...`, `feat.` credits, etc.
+- **Rule A — same song:** two tracks have the same title and a matching
+  artist after the strict candidate-pool normalizer
+  (`playlist_duplicate_group_key`), which strips `[DJ Edit]`,
+  `(Single Version)`, `Mix by ...`, `feat.` credits, accents and punctuation.
+  On top of that key, this module (and only this module) collapses a title
+  repeated twice ("Powerless Powerless" -> "Powerless") and compares artists
+  tolerantly: "and"/"y" are ignored like "&", and a small edit distance counts
+  as the same name ("Ray Partker Jr." = "Ray Parker Jr."), see
+  `_artist_edit_allowance`. Titles are never compared fuzzily, so two
+  different songs of one artist never merge. See `docs/duplicate-detection.md`.
 - **Rule B — same recording with damaged title metadata:** the real-world case
   where one library copy lost part of its title (e.g. `9 To 5 [DJ Edit]` vs
   `To 5 (DJ Edit)`, both Dolly Parton, 2:33, 105.02 BPM). Equal normalized
-  artist, duration within `DURATION_TOLERANCE_SECONDS` and BPM within
+  artist (tolerant, as in rule A), duration within `DURATION_TOLERANCE_SECONDS` and BPM within
   `BPM_TOLERANCE_PERCENT` (half-time notation folds, so 52.51 ≈ 105.02) are
   treated as the same recording when one normalized title contains the other
   (`_MIN_DAMAGED_TITLE_CHARS` minimum): a damaged copy keeps the rest of the
@@ -43,6 +50,13 @@ BPM_TOLERANCE_PERCENT = 0.5
 _MIN_DAMAGED_TITLE_CHARS = 3
 
 _MAX_DETAIL_GROUPS = 3
+
+# Artist edit-distance allowance, by the length of the shorter normalized name
+# (spaces included). Shorter names must match exactly: "Toto" and "Tito" are
+# one edit apart and are two different acts.
+_ARTIST_FUZZY_MIN_CHARS = 6
+_ARTIST_FUZZY_WIDE_MIN_CHARS = 12
+_ARTIST_CONNECTOR_WORDS = frozenset({"and", "y"})
 
 
 class DuplicateTrackGroup(BaseModel):
@@ -116,30 +130,91 @@ def _position_words(positions: tuple[int, ...]) -> list[str]:
 
 def _group_reason(tracks: Sequence[TrackRecord], members: list[int]) -> str:
     for index, left in enumerate(members):
-        left_key = _same_song_key(tracks[left])
-        if left_key is None:
-            continue
         for right in members[index + 1 :]:
-            if left_key == _same_song_key(tracks[right]):
+            if _same_song(tracks[left], tracks[right]):
                 return SAME_SONG
     return SAME_RECORDING
 
 
 def _are_duplicates(left: TrackRecord, right: TrackRecord) -> bool:
+    return _same_song(left, right) or _suspected_same_recording(left, right)
+
+
+def _same_song(left: TrackRecord, right: TrackRecord) -> bool:
     left_key = _same_song_key(left)
-    if left_key is not None and left_key == _same_song_key(right):
-        return True
-    return _suspected_same_recording(left, right)
+    right_key = _same_song_key(right)
+    if left_key is None or right_key is None:
+        return False
+    return left_key[1] == right_key[1] and _artists_match(left_key[0], right_key[0])
 
 
 def _same_song_key(track: TrackRecord) -> tuple[str, str] | None:
-    return playlist_duplicate_group_key(track.title, track.artist)
+    """Return (artist, title) from the pool key, with a doubled title collapsed."""
+    key = playlist_duplicate_group_key(track.title, track.artist)
+    if key is None:
+        return None
+    return key[0], _collapse_repeated_title(key[1])
+
+
+def _collapse_repeated_title(title: str) -> str:
+    """Fold a title written twice ("powerless powerless") down to one copy."""
+    words = title.split()
+    half = len(words) // 2
+    if half and len(words) % 2 == 0 and words[:half] == words[half:]:
+        return " ".join(words[:half])
+    return title
+
+
+def _artist_comparison_form(artist: str) -> str:
+    """Drop "and"/"y" connectors: "&" is already gone as punctuation."""
+    return " ".join(word for word in artist.split() if word not in _ARTIST_CONNECTOR_WORDS) or artist
+
+
+def _artist_edit_allowance(length: int) -> int:
+    if length >= _ARTIST_FUZZY_WIDE_MIN_CHARS:
+        return 2
+    if length >= _ARTIST_FUZZY_MIN_CHARS:
+        return 1
+    return 0
+
+
+def _artists_match(left: str, right: str) -> bool:
+    """Compare two normalized artists, tolerating a small typo in longer names."""
+    left = _artist_comparison_form(left)
+    right = _artist_comparison_form(right)
+    if left == right:
+        return True
+    allowance = _artist_edit_allowance(min(len(left), len(right)))
+    if allowance == 0 or abs(len(left) - len(right)) > allowance:
+        return False
+    return _edit_distance(left, right) <= allowance
+
+
+def _edit_distance(left: str, right: str) -> int:
+    """Plain Levenshtein distance (insert, delete, substitute all cost 1)."""
+    previous = list(range(len(right) + 1))
+    for row, left_char in enumerate(left, start=1):
+        current = [row]
+        for column, right_char in enumerate(right, start=1):
+            current.append(
+                min(
+                    previous[column] + 1,
+                    current[column - 1] + 1,
+                    previous[column - 1] + (left_char != right_char),
+                )
+            )
+        previous = current
+    return previous[-1]
 
 
 def _suspected_same_recording(left: TrackRecord, right: TrackRecord) -> bool:
     left_artist = normalize_artist_for_playlist_grouping(left.artist or "")
     right_artist = normalize_artist_for_playlist_grouping(right.artist or "")
-    if not left_artist or left_artist != right_artist:
+    if not left_artist or not right_artist:
+        return False
+    left_key = _same_song_key(left)
+    right_key = _same_song_key(right)
+    if left_key is None or right_key is None or not _artists_match(left_key[0], right_key[0]):
         return False
     left_title = normalize_title_for_playlist_grouping(left.title or "")
     right_title = normalize_title_for_playlist_grouping(right.title or "")

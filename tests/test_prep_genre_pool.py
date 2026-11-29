@@ -90,7 +90,12 @@ def period_library(root: Path) -> tuple[HeadlessBackend, list[TrackRecord]]:
 
 
 def tag_library(root: Path) -> tuple[HeadlessBackend, list[TrackRecord]]:
-    """Focused genre and tag-only bridges alternate inside the first 60 tracks."""
+    """Focused genre and tag-only bridges alternate inside the first 60 tracks.
+
+    The bridges sit at E7 against the genre's E5, so harmonic_journey's arc has a
+    reason to place them. Before T3 the variant re-cut to 25 tracks forced them
+    in; with the slot-sized cut the 30 E5 genre tracks alone could fill the set.
+    """
     music = root / "music"
     music.mkdir()
     records = []
@@ -101,7 +106,10 @@ def tag_library(root: Path) -> tuple[HeadlessBackend, list[TrackRecord]]:
             genre, tags, bpm = FOCUS, None, 120.0 + index % 8
         else:
             genre, tags, bpm = OTHER, [OTHER, FOCUS], 120.0 + index % 8
-        records.append(record(music, index, genre=genre, bpm=bpm, tags=tags))
+        track = record(music, index, genre=genre, bpm=bpm, tags=tags)
+        if index < 60 and index % 2 == 1:
+            track = track.model_copy(update={"energy_level": 7})
+        records.append(track)
     return seeded(root, records), records
 
 
@@ -158,7 +166,9 @@ def test_a_request_without_a_genre_focus_keeps_the_existing_answer(workspace: Pa
     assert result["warnings"] == []
     assert result["blockers"] == []
     assert result["readiness"] == "ready"
-    assert result["qualityScore"] == pytest.approx(0.884615)
+    # Pinned deterministic value: this is the cohesion-0.5 score (the default
+    # spectral cohesion, T2/S4) for this library, so a scoring regression fails here.
+    assert result["qualityScore"] == pytest.approx(0.87037, abs=1e-5)
     assert [
         (item["name"], item["trackCount"], item["readiness"], item["warnings"], item["blockers"])
         for item in result["variants"]

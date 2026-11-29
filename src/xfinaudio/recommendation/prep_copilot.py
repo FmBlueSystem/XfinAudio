@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.recommendation import candidate_pool
 from xfinaudio.recommendation.controls import DJControls
+from xfinaudio.recommendation.energy_arc import traces_an_arc
 from xfinaudio.recommendation.familiarity import FamiliaritySignal
 from xfinaudio.recommendation.loudness_policy import DEFAULT_LOUDNESS_BAND, LoudnessBand
 from xfinaudio.recommendation.playlist_service import (
@@ -210,10 +211,12 @@ def _build_variant(
     )
     # Without an anchor-narrowed pool, the optimizer receives a scattered BPM
     # sample and the 3% adjacency gate can leave only the anchor behind.
+    spread_energy, pool_limit = _variant_pool_cut(intent)
     recommendation_pool = candidate_pool.build_recommendation_pool(
         [track for track in variant_tracks if track.path not in intent.excluded_paths],
         controls,
-        limit=max(25, intent.target_track_count),
+        limit=pool_limit,
+        spread_energy=spread_energy,
         protected_path=color_anchor_path,
         familiarity=familiarity,
         familiarity_weight=familiarity_weight,
@@ -231,7 +234,9 @@ def _build_variant(
         arc_strategy=intent.slot_role,
     )
     before_cap_count = len(recommendation.ordered_tracks)
-    recommendation = _limit_recommendation(recommendation, intent.target_track_count)
+    recommendation = _limit_recommendation(
+        recommendation, intent.target_track_count, spectral_cohesion=spectral_cohesion
+    )
     if intent.target_minutes is not None and len(recommendation.ordered_tracks) < before_cap_count:
         played_seconds = sum(
             min(track.duration or 0.0, PREP_PLAYED_SECONDS_PER_TRACK) for track in recommendation.ordered_tracks
@@ -283,6 +288,36 @@ def _build_variant(
         blockers=blockers,
         pool_notes=tuple(pool_notes),
     )
+
+
+def intent_traces_an_arc(intent: DJSetIntent) -> bool:
+    """Return whether this set's arc moves, so its pools must spread across energy levels.
+
+    The slot role names the arc when set (it is forwarded as ``arc_strategy``), so it
+    wins over the strategy: ``same_genre`` + ``peak_time`` spreads, any strategy with a
+    held-level role (``chill``) keeps the similarity cut. The upstream candidate pool
+    and each variant's re-cut both decide through here, so neither can drop the
+    energy range the other keeps (T3/S6).
+    """
+    return traces_an_arc(intent.slot_role or intent.strategy)
+
+
+def _variant_pool_cut(intent: DJSetIntent) -> tuple[bool, int]:
+    """Return ``(spread_energy, limit)`` for one variant's re-cut of its pool.
+
+    A shape that moves (``traces_an_arc``) gets the same cut the shared pool got
+    upstream (``application/recommendation_candidates.py``): slot-sized and
+    spread across energy levels. Ranked by similarity alone and cut to 25, an E7
+    opening's pool kept 2 of its 75 E8+ tracks and peak_time came out flat at E7
+    (T3/S6). A held level keeps the narrow similarity cut it always had.
+    """
+    if not intent_traces_an_arc(intent):
+        return False, max(25, intent.target_track_count)
+    limit = candidate_pool.pool_size_for_slot(
+        slot_minutes=intent.target_minutes or intent.target_track_count * PREP_PLAYED_SECONDS_PER_TRACK / 60,
+        played_seconds_per_track=PREP_PLAYED_SECONDS_PER_TRACK,
+    )
+    return True, max(limit, intent.target_track_count)
 
 
 def period_keeps_track(intent: DJSetIntent, track: TrackRecord) -> bool:
@@ -406,8 +441,10 @@ def _protected_paths(intent: DJSetIntent) -> set[str]:
     return protected
 
 
-def _limit_recommendation(recommendation: PlaylistRecommendation, target_track_count: int) -> PlaylistRecommendation:
-    return recommendation_limited(recommendation, target_track_count)
+def _limit_recommendation(
+    recommendation: PlaylistRecommendation, target_track_count: int, *, spectral_cohesion: float
+) -> PlaylistRecommendation:
+    return recommendation_limited(recommendation, target_track_count, spectral_cohesion=spectral_cohesion)
 
 
 def _add_required_track_gate(
@@ -474,6 +511,7 @@ __all__ = [
     "PrepCopilotVariant",
     "PrepVariantName",
     "build_prep_copilot_plan",
+    "intent_traces_an_arc",
     "period_keeps_track",
     "variant_eligible_tracks",
 ]

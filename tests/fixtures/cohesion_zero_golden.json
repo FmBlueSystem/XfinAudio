@@ -1,0 +1,583 @@
+{
+ "assessment": {
+  "description": "Validación del motor (estrategia de construcción): Revisión recomendada — 0 bloqueo(s), 1 aviso(s); salto máx. de BPM 1.88%\nPuntuación media de transición: 0.937\nAvisos de transición: 1 aviso(s) requieren revisión del DJ antes de exportar\nDiscrepancia de género/etiquetas: sin género, subgénero, ánimo o etiquetas en común",
+  "paths": [
+   "/lib/01.flac",
+   "/lib/11.flac",
+   "/lib/09.flac",
+   "/lib/27.flac",
+   "/lib/18.flac",
+   "/lib/20.flac",
+   "/lib/19.flac",
+   "/lib/05.flac"
+  ],
+  "scores": [
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.5
+    },
+    "total": 0.954545,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 0.5370370370370371,
+     "tags": 1.0
+    },
+    "total": 0.926094,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 1.0,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 0.33333333333333337,
+     "tags": 0.5
+    },
+    "total": 0.893939,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.7,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.904545,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.968182,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.0
+    },
+    "total": 0.909091,
+    "warnings": [
+     "Discrepancia de género/etiquetas: sin género, subgénero, ánimo o etiquetas en común"
+    ]
+   }
+  ],
+  "total": 6.556396,
+  "warnings": []
+ },
+ "plan|adventurous": {
+  "paths": [
+   "/lib/01.flac",
+   "/lib/11.flac",
+   "/lib/09.flac",
+   "/lib/27.flac",
+   "/lib/18.flac",
+   "/lib/20.flac",
+   "/lib/19.flac",
+   "/lib/05.flac"
+  ],
+  "scores": [
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.5
+    },
+    "total": 0.903846,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 0.5370370370370371,
+     "tags": 1.0
+    },
+    "total": 0.841311,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.923077,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 0.33333333333333337,
+     "tags": 0.5
+    },
+    "total": 0.852564,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.7,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.784615,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.876923,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.0
+    },
+    "total": 0.884615,
+    "warnings": [
+     "Discrepancia de género/etiquetas: sin género, subgénero, ánimo o etiquetas en común"
+    ]
+   }
+  ],
+  "total": 6.066951,
+  "warnings": [
+   "Cambios espectrales: GREEN→RED (1 vez), RED→BLUE (1 vez)"
+  ]
+ },
+ "plan|balanced": {
+  "paths": [
+   "/lib/01.flac",
+   "/lib/11.flac",
+   "/lib/09.flac",
+   "/lib/27.flac",
+   "/lib/18.flac",
+   "/lib/20.flac",
+   "/lib/19.flac",
+   "/lib/05.flac"
+  ],
+  "scores": [
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.5
+    },
+    "total": 0.903846,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 0.5370370370370371,
+     "tags": 1.0
+    },
+    "total": 0.841311,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.923077,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 0.33333333333333337,
+     "tags": 0.5
+    },
+    "total": 0.852564,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.7,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.784615,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.876923,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.0
+    },
+    "total": 0.884615,
+    "warnings": [
+     "Discrepancia de género/etiquetas: sin género, subgénero, ánimo o etiquetas en común"
+    ]
+   }
+  ],
+  "total": 6.066951,
+  "warnings": [
+   "Cambios espectrales: GREEN→RED (1 vez), RED→BLUE (1 vez)"
+  ]
+ },
+ "plan|safe": {
+  "paths": [
+   "/lib/01.flac",
+   "/lib/11.flac",
+   "/lib/09.flac",
+   "/lib/27.flac",
+   "/lib/18.flac",
+   "/lib/20.flac",
+   "/lib/19.flac",
+   "/lib/05.flac"
+  ],
+  "scores": [
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.5
+    },
+    "total": 0.903846,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 0.5370370370370371,
+     "tags": 1.0
+    },
+    "total": 0.841311,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.923077,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 0.33333333333333337,
+     "tags": 0.5
+    },
+    "total": 0.852564,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.7,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.784615,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.876923,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.0
+    },
+    "total": 0.884615,
+    "warnings": [
+     "Discrepancia de género/etiquetas: sin género, subgénero, ánimo o etiquetas en común"
+    ]
+   }
+  ],
+  "total": 6.066951,
+  "warnings": [
+   "Cambios espectrales: GREEN→RED (1 vez), RED→BLUE (1 vez)"
+  ]
+ },
+ "replace": {
+  "paths": [
+   "/lib/01.flac",
+   "/lib/11.flac",
+   "/lib/09.flac",
+   "/lib/27.flac",
+   "/lib/02.flac",
+   "/lib/20.flac",
+   "/lib/19.flac",
+   "/lib/05.flac"
+  ],
+  "scores": [
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.5
+    },
+    "total": 0.903846,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 0.5370370370370371,
+     "tags": 1.0
+    },
+    "total": 0.841311,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.923077,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 0.33333333333333337,
+     "tags": 1.0
+    },
+    "total": 0.825641,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 1.0,
+     "tags": 0.5
+    },
+    "total": 0.857692,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.876923,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.0
+    },
+    "total": 0.884615,
+    "warnings": [
+     "Discrepancia de género/etiquetas: sin género, subgénero, ánimo o etiquetas en común"
+    ]
+   }
+  ],
+  "total": 6.113105,
+  "warnings": [
+   "Cambios espectrales: GREEN→RED (1 vez), RED→BLUE (1 vez)"
+  ]
+ },
+ "swap": {
+  "paths": [
+   "/lib/01.flac",
+   "/lib/11.flac",
+   "/lib/09.flac",
+   "/lib/27.flac",
+   "/lib/00.flac",
+   "/lib/20.flac",
+   "/lib/19.flac",
+   "/lib/05.flac"
+  ],
+  "scores": [
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.5
+    },
+    "total": 0.903846,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 0.5370370370370371,
+     "tags": 1.0
+    },
+    "total": 0.841311,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.923077,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.7,
+     "spectral": 0.5370370370370371,
+     "tags": 1.0
+    },
+    "total": 0.749003,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 0.42592592592592593,
+     "tags": 0.5
+    },
+    "total": 0.859687,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 0.9,
+     "spectral": 1.0,
+     "tags": 1.0
+    },
+    "total": 0.876923,
+    "warnings": []
+   },
+   {
+    "components": {
+     "bpm": 1.0,
+     "energy": 1.0,
+     "harmonic": 1.0,
+     "spectral": 1.0,
+     "tags": 0.0
+    },
+    "total": 0.884615,
+    "warnings": [
+     "Discrepancia de género/etiquetas: sin género, subgénero, ánimo o etiquetas en común"
+    ]
+   }
+  ],
+  "total": 6.038462,
+  "warnings": [
+   "Cambios espectrales: GREEN→RED (1 vez), RED→BLUE (1 vez)"
+  ]
+ }
+}

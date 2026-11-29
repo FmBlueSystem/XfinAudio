@@ -257,7 +257,9 @@ def _improvement_preview(backend: HeadlessBackend, context: AssistContext, propo
     before_paths = tuple(candidates.paths_by_token[token] for token in candidates.draft_tokens)
     records = backend._records()
     try:
-        assessment = assess_playlist_edit(after_paths, records)
+        assessment = assess_playlist_edit(
+            after_paths, records, spectral_cohesion=backend.preferences.spectral_cohesion()
+        )
     except ValueError as exc:
         raise BackendError("invalid_edit", str(exc)) from exc
     before = backend.editor._tracks(list(before_paths))

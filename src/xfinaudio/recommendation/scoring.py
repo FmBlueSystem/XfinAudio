@@ -161,6 +161,18 @@ DEFAULT_WEIGHTS = ScoringWeights()
 DEFAULT_SCORING_CONFIG = TransitionScoringConfig(weights=DEFAULT_WEIGHTS, score_curve="fuzzy", spectral_cohesion=0.0)
 REQUIRED_FIELDS = DEFAULT_SCORING_CONFIG.required_fields
 
+
+def transition_scoring_config(weights: ScoringWeights, *, spectral_cohesion: float) -> TransitionScoringConfig:
+    """The one config every playlist-scoring path builds (T2/S4).
+
+    Generation, the count cap, every review edit and the saved/edit assessment
+    must score with the user's spectral cohesion, or a fresh list's stored scores
+    differ from the scores an immediate no-op rescore produces. ``spectral_cohesion``
+    is keyword-required so a call site cannot silently fall back to 0.0.
+    """
+    return TransitionScoringConfig(weights=weights, spectral_cohesion=spectral_cohesion)
+
+
 # Reserved tag namespace for triad/tanda provenance (Engine pack slice 2, T1): a
 # tag starting with this prefix marks the track as a member of the rehearsed
 # cluster named by the suffix. Mixed In Key's own tag fields are unaffected --

@@ -23,6 +23,7 @@ from xfinaudio.recommendation.prep_copilot import (
     PrepCopilotPlan,
     PrepVariantName,
     build_prep_copilot_plan,
+    intent_traces_an_arc,
     period_keeps_track,
     variant_eligible_tracks,
 )
@@ -159,6 +160,9 @@ def generate_plan(
         slot_minutes=intent.target_minutes or intent.target_track_count * PREP_PLAYED_SECONDS_PER_TRACK / 60,
         played_seconds_per_track=PREP_PLAYED_SECONDS_PER_TRACK,
     )
+    # T3/S6: the same arc decision as each variant's re-cut, so a slot role that moves
+    # spreads this cut too and the variants still have the energy range to choose from.
+    spread = intent_traces_an_arc(intent)
     anchor = None
     if intent.strategy in COLOR_FILTER_STRATEGIES:
         context = plan_recommendation_candidate_context(
@@ -167,6 +171,7 @@ def generate_plan(
             limit=limit,
             strategy_name=intent.strategy,
             loudness_band=band,
+            spread_energy=spread,
         )
         candidates, anchor = context.records, context.color_anchor_path
     else:
@@ -176,6 +181,7 @@ def generate_plan(
             limit=limit,
             strategy_name=intent.strategy,
             loudness_band=band,
+            spread_energy=spread,
         )
     # S4: the interactive cap happens before the variants see the pool. With a
     # genre focus, plan safe and balanced again from the whole period-scoped
@@ -193,6 +199,7 @@ def generate_plan(
                 strategy_name=intent.strategy,
                 loudness_band=band,
                 protected_path=anchor,
+                spread_energy=spread,
             )
     return build_prep_copilot_plan(
         candidates,

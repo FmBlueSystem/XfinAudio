@@ -37,6 +37,9 @@ class ExportSource:
     # One disk identity per path, exactly as this load read it, so a confirmed write can
     # re-check the source without reloading it.
     identities: tuple[tuple[object, ...] | None, ...] = ()
+    # The spectral cohesion a saved set's readiness was assessed with; it is part of the
+    # revision, so a preview never confirms readiness or warnings it did not show (S4).
+    spectral_cohesion: float | None = None
 
 
 def load_source(backend: HeadlessBackend, value: Any, *, checked: frozenset[str] | None = None) -> ExportSource:
@@ -57,6 +60,7 @@ def load_source(backend: HeadlessBackend, value: Any, *, checked: frozenset[str]
     variant = None
     blockers: list[str] = []
     metadata_records = None
+    cohesion = None
     if value["kind"] == "metadata":
         metadata_records = select_metadata_worklist(list(records.values()), value)
         paths = [record.path for record in metadata_records]
@@ -68,7 +72,8 @@ def load_source(backend: HeadlessBackend, value: Any, *, checked: frozenset[str]
         if playlist is None:
             raise BackendError("not_found", "Saved set was not found")
         paths = playlist.track_paths
-        origin_revision = _revision(playlist)
+        cohesion = backend.preferences.spectral_cohesion()
+        origin_revision = [_revision(playlist), cohesion]
     else:
         if set(value) != {"kind", "reviewId"}:
             raise BackendError("invalid_params", "Invalid review export source")
@@ -118,7 +123,11 @@ def load_source(backend: HeadlessBackend, value: Any, *, checked: frozenset[str]
     if not blockers and metadata_records is None:
         if recommendation is None:
             try:
-                assessment = assess_playlist_edit(paths, list(records.values()))
+                assessment = assess_playlist_edit(
+                    paths,
+                    list(records.values()),
+                    spectral_cohesion=backend.preferences.spectral_cohesion() if cohesion is None else cohesion,
+                )
                 recommendation, report = assessment.recommendation, assessment.readiness
             except ValueError:
                 blockers.append("Repair required metadata or missing transitions before exporting this set")
@@ -153,6 +162,7 @@ def load_source(backend: HeadlessBackend, value: Any, *, checked: frozenset[str]
         variant,
         metadata_records,
         tuple(identities),
+        cohesion,
     )
 
 
