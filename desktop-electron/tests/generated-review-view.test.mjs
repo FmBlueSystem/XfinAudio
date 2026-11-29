@@ -4,7 +4,7 @@ import { createGeneratedReviewView } from '../.out/renderer/generated-review-vie
 
 class Element extends EventTarget {
   constructor(tag = 'div') { super(); this.tagName = tag; }
-  children = []; attrs = {}; textContent = ''; value = ''; disabled = false; hidden = false; open = false;
+  children = []; attrs = {}; dataset = {}; textContent = ''; value = ''; disabled = false; hidden = false; open = false;
   setAttribute(key, value) { this.attrs[key] = String(value); }
   append(...children) { for (const child of children) { child.parentElement = this; this.children.push(child); } }
   replaceChildren(...children) {
@@ -193,7 +193,7 @@ test('small fixes S1: the second copy of a repeated track stays selected and is 
   } finally { f.restore(); }
 });
 // T5 (S3): the compact replacement panel, its loading state and its Spanish copy.
-function candidateFixture(patch = {}) {
+function candidateFixture(patch = {}, playing = new Set()) {
   const previous = globalThis.document;
   globalThis.document = { createElement: tag => new Element(tag), activeElement: null };
   const calls = []; const root = new Element(); const played = [];
@@ -208,7 +208,7 @@ function candidateFixture(patch = {}) {
     load() {}, compare: id => calls.push(['compare', id]), candidates: id => calls.push(['candidates', id]), useCandidate: value => calls.push(['use', value.track.id]), closeCandidates: () => calls.push(['close']),
     remove() {}, move() {}, moveTo() {}, replace() {}, undo() {}, redo() {}, ...patch,
   };
-  const render = createGeneratedReviewView(root, controller, { canAct: () => true, play: track => played.push(track.id), isPlaying: () => false }); render();
+  const render = createGeneratedReviewView(root, controller, { canAct: () => true, play: track => played.push(track.id), isPlaying: id => playing.has(id) }); render();
   const get = id => { const node = all(root).find(item => item.id === id); assert.ok(node, `Missing ${id}`); return node; };
   return { root, controller, calls, played, render, get, restore: () => { globalThis.document = previous; } };
 }
@@ -251,5 +251,30 @@ test('the replacement copy is Spanish and the English preview line is gone', () 
     assert.match(copy, /Solo es una vista previa; todavía no se ha aplicado nada\./);
     f.controller.candidateList = { ...f.controller.candidateList, candidates: [], message: 'Ninguna pista cumple las condiciones actuales. Retirarla acortará la lista.' }; f.render();
     assert.match(text(f.get('review-candidates')), /Ninguna pista cumple las condiciones actuales/);
+  } finally { f.restore(); }
+});
+// PR #411 review: a doubtful candidate key carries the same compact marker as the table.
+test('a candidate with a doubtful key shows the compact marker with its tooltip and spoken sentence', () => {
+  const f = candidateFixture(); try {
+    const doubtful = { ...f.controller.candidateList.candidates[0], track: { ...f.controller.candidateList.candidates[0].track, keyDoubtful: true, keyEstimate: { edma: '9A', bgate: '9A' } } };
+    f.controller.candidateList = { ...f.controller.candidateList, candidates: [doubtful, ...f.controller.candidateList.candidates.slice(1)] }; f.render();
+    const items = all(f.get('review-candidates')).filter(node => node.tagName === 'li');
+    const markers = all(items[0]).filter(node => node.className === 'key-doubt'); assert.equal(markers.length, 1);
+    assert.equal(markers[0].attrs.title, 'Tonalidad dudosa: otro detector dice 9A');
+    assert.equal(markers[0].children[0].textContent, '⚠ 9A?'); assert.equal(markers[0].children[0].attrs['aria-hidden'], 'true');
+    assert.equal(markers[0].children[1].className, 'sr-only'); assert.equal(markers[0].children[1].textContent, 'Tonalidad dudosa: otro detector dice 9A');
+    const line = markers[0].parentElement; assert.equal(line.tagName, 'p');
+    assert.deepEqual(line.children.map(node => node.className === 'key-doubt' ? 'marker' : node.textContent), ['121 BPM · 8A', 'marker', ' · E5 · 3:20']);
+    assert.equal(all(items[1]).filter(node => node.className === 'key-doubt').length, 0);
+  } finally { f.restore(); }
+});
+// PR #411 review: the player observer in app.ts only refreshes buttons that carry data-track-id.
+test('candidate listen buttons carry the track id and title and start from the player state', () => {
+  const f = candidateFixture({}, new Set(['e'])); try {
+    const idle = f.get('review-candidate-play-0'); const playing = f.get('review-candidate-play-1');
+    assert.equal(idle.dataset.trackId, 'd'); assert.equal(idle.dataset.trackTitle, 'Spare d');
+    assert.equal(playing.dataset.trackId, 'e'); assert.equal(playing.dataset.trackTitle, 'Spare e');
+    assert.equal(idle.textContent, '▶'); assert.equal(idle.attrs['aria-label'], 'Escuchar Spare d');
+    assert.equal(playing.textContent, 'Ⅱ'); assert.equal(playing.attrs['aria-label'], 'Pausar Spare e');
   } finally { f.restore(); }
 });

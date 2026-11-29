@@ -1,4 +1,5 @@
 import type { GeneratedReviewController, ReplacementCandidate, ReviewCandidates, ReviewEvidence } from './generated-review.js';
+import { keyDoubtMarker } from './key-doubt-view.js';
 import { formatDuration, type Track } from './model.js';
 import { localizeReviewNotice } from './workflow.js';
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => { const node = document.createElement(tag); node.textContent = text; node.className = cls; return node; };
@@ -6,8 +7,18 @@ const score = (value: number | null): string => value === null ? 'Sin dato' : va
 const two = (value: number): string => value.toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** «121 BPM · 8A · E5 · 3:20»: what a DJ reads before choosing a replacement. */
 export function candidateFacts(track: Track): string {
+  return candidateFactParts(track).join('');
+}
+function candidateFactParts(track: Track): [string, string] {
   const bpm = typeof track.bpm === 'number' ? `${track.bpm.toLocaleString('es', { maximumFractionDigits: 1 })} BPM` : 'BPM —';
-  return `${bpm} · ${track.key || '—'} · E${track.energy ?? '—'} · ${formatDuration(track.duration ?? null)}`;
+  return [`${bpm} · ${track.key || '—'}`, ` · E${track.energy ?? '—'} · ${formatDuration(track.duration ?? null)}`];
+}
+/** The facts line; a doubtful key gets the review table's compact «⚠ 9A?» marker right after it. */
+function candidateFactsLine(track: Track): HTMLParagraphElement {
+  const doubt = keyDoubtMarker(track);
+  if (!doubt) return make('p', candidateFacts(track), 'field-hint');
+  const [head, tail] = candidateFactParts(track);
+  const line = make('p', '', 'field-hint'); line.append(make('span', head), doubt, make('span', tail)); return line;
 }
 /** «Sale X → Entra Y · Transiciones 7→8: 0,95 → 0,90 · 8→9: 0,93 → 0,91 · se quita 1 repetido». */
 export function candidateChange(leaving: string, candidate: ReplacementCandidate): string {
@@ -75,11 +86,14 @@ export function createGeneratedReviewView(root: HTMLElement, controller: Generat
     const items = make('ul', '', 'candidate-list');
     for (const [index, candidate] of list.candidates.entries()) {
       const item = make('li', '', 'candidate');
-      const play = button(host.isPlaying?.(candidate.track.id) ? 'Ⅱ' : '▶', () => host.play?.(candidate.track)); play.id = `review-candidate-play-${index}`;
-      play.className = 'track-play'; play.setAttribute('aria-label', `Escuchar ${candidate.track.title}`); play.hidden = !host.play;
+      // data-track-id lets the player observer in app.ts flip ▶/Ⅱ and «Escuchar»/«Pausar» like the table rows.
+      const playing = host.isPlaying?.(candidate.track.id) ?? false;
+      const play = button(playing ? 'Ⅱ' : '▶', () => host.play?.(candidate.track)); play.id = `review-candidate-play-${index}`;
+      play.dataset.trackId = candidate.track.id; play.dataset.trackTitle = candidate.track.title;
+      play.className = 'track-play'; play.setAttribute('aria-label', `${playing ? 'Pausar' : 'Escuchar'} ${candidate.track.title}`); play.hidden = !host.play;
       const use = button('Usar', () => { void controller.useCandidate(candidate); }); use.id = `review-candidate-use-${index}`;
       use.setAttribute('aria-label', `Usar ${candidate.track.title}`);
-      item.append(make('strong', `${candidate.track.title} · ${candidate.track.artist}`), make('p', candidateFacts(candidate.track), 'field-hint'), make('p', candidateChange(leaving, candidate)), play, use);
+      item.append(make('strong', `${candidate.track.title} · ${candidate.track.artist}`), candidateFactsLine(candidate.track), make('p', candidateChange(leaving, candidate)), play, use);
       items.append(item); candidateButtons.push(use);
     }
     candidatesPanel.append(items, close);
