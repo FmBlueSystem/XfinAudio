@@ -108,6 +108,36 @@ def test_report_lists_near_identical_artists_with_counts_and_example_paths(libra
     assert pairs[("Ray Parker Jr", "Ray Parker Jr.")]["tipo"] == "mayúsculas, acentos o signos"
 
 
+def test_short_artists_that_differ_only_in_punctuation_or_accents_are_listed() -> None:
+    # Under 6 characters no typo is tolerated, but the repeated-track rule still treats
+    # "Toto"/"Toto." and "Björk"/"Bjork" as one artist, so the report must list them.
+    tracks = [
+        ("/m/a.flac", "Toto"),
+        ("/m/b.flac", "Toto."),
+        ("/m/c.flac", "Tito"),
+        ("/m/d.flac", "Björk"),
+        ("/m/e.flac", "Bjork"),
+        ("/m/f.flac", "Ray Parker Jr."),
+        ("/m/g.flac", "Ray Partker Jr."),
+        ("/m/h.flac", "DJE200101"),
+        ("/m/i.flac", "DJE200105"),
+        ("/m/j.flac", "2Pac feat. Dr. Dre"),
+        ("/m/k.flac", "2Pac"),
+        ("/m/l.flac", "The Beatles"),
+        ("/m/n.flac", "Beatles"),
+    ]
+
+    rows = library_report.artist_rows(tracks)
+
+    assert {(row["artista"], row["otro_artista"], row["tipo"]) for row in rows} == {
+        ("Toto", "Toto.", "mayúsculas, acentos o signos"),
+        ("Bjork", "Björk", "mayúsculas, acentos o signos"),
+        ("Ray Parker Jr.", "Ray Partker Jr.", "error de escritura"),
+        # One leading article apart is a folding difference, not a typo.
+        ("Beatles", "The Beatles", "mayúsculas, acentos o signos"),
+    }
+
+
 def test_report_lists_genre_tags_that_disagree_with_their_folder(library, capsys) -> None:
     root, data = library
 

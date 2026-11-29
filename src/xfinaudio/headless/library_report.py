@@ -47,7 +47,10 @@ from typing import TextIO
 from xfinaudio.audio.spectral_profile import edge_profile_not_applicable
 from xfinaudio.exporting.csv_safety import spreadsheet_safe_text
 from xfinaudio.headless.bpm_review import ReviewError, check_output, connect_read_only, open_new_output
-from xfinaudio.library.duplicate_grouping import normalize_artist_for_playlist_grouping
+from xfinaudio.library.duplicate_grouping import (
+    _normalize_artist_for_playlist_key,
+    normalize_artist_for_playlist_grouping,
+)
 from xfinaudio.quality.duplicate_tracks import _artist_comparison_form, _artist_edit_allowance, _artists_match
 
 ARTISTS = "artistas casi iguales"
@@ -115,19 +118,24 @@ def artist_rows(tracks: Iterable[tuple[str, str]]) -> list[Row]:
         counts[artist] += 1
         example.setdefault(artist, path)
     by_form: dict[str, list[str]] = defaultdict(list)
+    key_of: dict[str, str] = {}
     for artist in counts:
         form = normalize_artist_for_playlist_grouping(artist)
         # A name the normalizer shortened (a "feat." credit, "Mix by ...") is a credit, not a
         # spelling: "2Pac feat. Dr. Dre" is not a typo of "2Pac", so only whole names pair.
         if form and _plain_letters(form) == _plain_letters(artist):
-            by_form[form].append(artist)
+            # Index by the folded form the repeated-track rule compares (accents, punctuation
+            # and one leading article gone), so "Toto"/"Toto." and "Björk"/"Bjork" share a key.
+            folded = _artist_comparison_form(_normalize_artist_for_playlist_key(artist))
+            if folded:
+                by_form[folded].append(artist)
+                key_of[artist] = folded
     pairs: set[tuple[str, str]] = set()
     # Symmetric-deletion index: two names within the edit allowance share a deletion
     # variant, so only those candidates reach the exact comparison.
     index: dict[str, set[str]] = defaultdict(set)
     for form in by_form:
-        compared = _artist_comparison_form(form)
-        for variant in _deletions(compared, _artist_edit_allowance(len(compared))):
+        for variant in _deletions(form, _artist_edit_allowance(len(form))):
             index[variant].add(form)
     for forms in index.values():
         for left, right in combinations(sorted(forms), 2):
@@ -137,7 +145,8 @@ def artist_rows(tracks: Iterable[tuple[str, str]]) -> list[Row]:
         pairs |= {(min(a, b), max(a, b)) for a, b in combinations(names, 2)}
     rows = []
     for left, right in sorted(pairs):
-        same_form = _plain_letters(left) == _plain_letters(right)
+        # Same letters, or the same folded key (only a leading article apart): not a typo.
+        same_form = _plain_letters(left) == _plain_letters(right) or key_of[left] == key_of[right]
         rows.append(
             _row(
                 ARTISTS,
