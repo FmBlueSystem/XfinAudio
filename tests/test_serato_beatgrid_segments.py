@@ -133,3 +133,20 @@ def test_single_marker_grid_is_unchanged() -> None:
     assert grid is not None
     assert (grid.marker_count, grid.terminal_bpm, grid.spread_percent, grid.is_variable_tempo) == (1, 120.5, 0.0, False)
     assert segment_tempos([], (0.05, 120.5)) == ((120.5,), 0.0)
+
+
+def test_exact_two_percent_through_segment_tempos_is_not_variable() -> None:
+    from xfinaudio.metadata.serato_beatgrid import SeratoBeatgrid
+
+    result = segment_tempos([(0.0, 99), (60.0, 100)], (120.0, 101.0))
+    assert result == ((99.0, 100.0, 101.0), 2.0)
+    assert SeratoBeatgrid(marker_count=3, terminal_bpm=101.0, spread_percent=result[1]).is_variable_tempo is False
+
+
+def test_terminal_bpm_is_the_last_segment() -> None:
+    grid = parse_serato_beatgrid({"SERATO_BEATGRID": [encode([(0.0, 32), (16.0, 32)], (32.0, 126.0))]})
+    assert grid is not None and grid.spread_percent == pytest.approx(5.0) and grid.is_variable_tempo
+
+
+def test_two_segment_spread_uses_the_mean_as_median() -> None:
+    assert segment_tempos([(0.0, 100)], (60.0, 110.0)) == ((100.0, 110.0), pytest.approx(10 / 105 * 100))
