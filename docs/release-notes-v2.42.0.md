@@ -141,16 +141,24 @@ columns start empty:
 
 ## Packaging notes
 
-- **essentia is a new runtime dependency**, pinned **exactly**
-  (`essentia==2.1b6.dev1389`), because it is the only release with a CPython 3.12
-  macOS arm64 wheel. It is a dev pre-release and the pin cannot float. It brings
-  in `pyyaml` and `six`.
+- **essentia is a new runtime dependency**, held to a bounded range that admits
+  only 2.1b6.dev1389 (`essentia>=2.1b6.dev1389,<2.1b6.dev1390`), because it is
+  the only release with a CPython 3.12 macOS arm64 wheel. It is a dev
+  pre-release and the range cannot float: the next build, `2.1b6.dev1438`, ships
+  cp314 wheels only, and a looser bound such as `<2.2` would let `uv lock
+  --upgrade` pick it. It brings in `pyyaml` and `six`.
 - **Where essentia is installed.** The release ships wheels only (no sdist), for
   CPython 3.12 and 3.13 on macOS (x86_64, arm64) and Linux x86_64. An environment
   marker in `pyproject.toml` installs it only there
   (`python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))`).
   On Python 3.14, Windows or Linux aarch64 XfinAudio still installs without it, and
   only the key stage is skipped (`keyAvailable: false`).
+- **Where installation fails.** The marker cannot express the C library or the
+  macOS version. On **musl Linux x86_64** (for example Alpine), on **Apple
+  silicon below macOS 15** and on **Intel Macs below macOS 13** the marker still
+  selects essentia, but no compatible wheel exists (`manylinux_2_17_x86_64`,
+  `macosx_15_0_arm64`, `macosx_13_0_x86_64`) and there is no sdist, so
+  installation fails there. The key stage is not skipped on those hosts.
 - **The macOS floor rises to macOS 15 on Apple silicon.** The arm64 wheel is
   built with `minos 15.0`, and the app declares no `LSMinimumSystemVersion` of its
   own. There is **no Linux aarch64 wheel**.

@@ -1,9 +1,14 @@
 """essentia installs only where its pinned release ships a wheel (PR #409 review).
 
-``essentia==2.1b6.dev1389`` publishes no sdist and only cp312/cp313 wheels for
+essentia 2.1b6.dev1389 publishes no sdist and only cp312/cp313 wheels for
 macOS (x86_64, arm64) and Linux x86_64. Without an environment marker, any other
 interpreter or platform cannot install XfinAudio at all, so the per-stage
 fallback (key stage reports ``keyAvailable: false``) would never run there.
+
+The project rule is a bounded ``>=lower,<upper`` range. The upper bound stays
+below ``2.1b6.dev1390`` because ``2.1b6.dev1438`` ships cp314 wheels only: a
+looser bound such as ``<2.2`` lets ``uv lock --upgrade`` pick it, and cp312 and
+cp313 then find no installable wheel.
 """
 
 from __future__ import annotations
@@ -35,8 +40,19 @@ def _env(python: str, platform: str, machine: str) -> dict[str, str]:
     }
 
 
-def test_essentia_stays_pinned_exactly() -> None:
-    assert str(_essentia().specifier) == "==2.1b6.dev1389"
+MARKER = (
+    'python_version < "3.14" and (sys_platform == "darwin" or '
+    '(sys_platform == "linux" and platform_machine == "x86_64"))'
+)
+
+
+def test_essentia_uses_a_bounded_range_that_admits_only_the_cp312_release() -> None:
+    requirement = _essentia()
+
+    assert {str(item) for item in requirement.specifier} == {">=2.1b6.dev1389", "<2.1b6.dev1390"}
+    assert requirement.specifier.contains("2.1b6.dev1389", prereleases=True)
+    assert not requirement.specifier.contains("2.1b6.dev1438", prereleases=True)
+    assert str(requirement.marker) == MARKER
 
 
 @pytest.mark.parametrize(

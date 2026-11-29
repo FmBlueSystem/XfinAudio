@@ -22,7 +22,7 @@ dependencies = [
     "watchdog>=4.0,<7.0",
     # Wheel-only release: cp312/cp313 for macOS (x86_64, arm64) and Linux x86_64, no sdist.
     # Elsewhere XfinAudio still installs and the key stage reports keyAvailable: false.
-    "essentia==2.1b6.dev1389; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
+    "essentia>=2.1b6.dev1389,<2.1b6.dev1390; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
 ]
 
 [dependency-groups]

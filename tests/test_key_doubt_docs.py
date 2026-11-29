@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -36,6 +38,27 @@ def test_key_doubt_doc_states_the_rule_the_factor_and_the_warning() -> None:
     assert "«Tonalidad dudosa: otro detector dice 9A»" in doc
     assert "76.4 %" in doc
     assert "schema v9" in doc
+
+
+@pytest.mark.parametrize("relative", ["NOTICE.md", "docs/key-doubt-warning.md", "docs/release-notes-v2.42.0.md"])
+def test_docs_state_where_the_essentia_install_fails(relative: str) -> None:
+    """The marker cannot express libc or macOS version, so those hosts fail to install (PR #409)."""
+    doc = read(relative)
+
+    assert "musl" in doc
+    assert "macOS 15" in doc
+    assert "macOS 13" in doc
+    assert "installation fails" in doc
+
+
+def test_release_notes_packaging_section_states_the_wheel_limits() -> None:
+    notes = read("docs/release-notes-v2.42.0.md")
+    packaging = notes.split("## Packaging notes", maxsplit=1)[1].split("\n## ", maxsplit=1)[0]
+
+    assert "musl" in packaging
+    assert "macOS 13" in packaging
+    assert "installation fails" in packaging
+    assert "`essentia>=2.1b6.dev1389,<2.1b6.dev1390`" in packaging
 
 
 def test_readme_explains_the_warning_in_both_languages() -> None:
