@@ -71,9 +71,20 @@ export function pendingReviewChecks(value: unknown): ReviewCheckFix[] {
 /**
  * The «avisos» of a review headline: its warnings plus the readiness checks that need review (T10).
  * Blocked checks are counted as «bloqueos» elsewhere; a payload without checks counts its warnings only.
+ * Each warning counts once: the warnings are counted one by one, so «Avisos de transición», which also
+ * covers them, adds one only when a transition carries a warning of its own. A payload that publishes
+ * `readinessReviewCount` (the core applies the same rule) is trusted instead of its checks.
  */
 export function reviewNoticeCount(value: unknown): number {
-  const { warnings, readinessChecks } = (value ?? {}) as { warnings?: unknown; readinessChecks?: unknown };
-  const pending = Array.isArray(readinessChecks) ? readinessChecks.filter((check) => check?.status === 'needs_review').length : 0;
-  return (Array.isArray(warnings) ? warnings.length : 0) + pending;
+  const { warnings, readinessChecks, readinessReviewCount, transitions } = (value ?? {}) as {
+    warnings?: unknown; readinessChecks?: unknown; readinessReviewCount?: unknown; transitions?: unknown;
+  };
+  const listed = Array.isArray(warnings) ? warnings.length : 0;
+  if (typeof readinessReviewCount === 'number' && Number.isInteger(readinessReviewCount) && readinessReviewCount >= 0) return listed + readinessReviewCount;
+  const onlyListWarnings = Array.isArray(transitions) && transitions.length > 0
+    && transitions.every((transition) => !Array.isArray(transition?.warnings) || transition.warnings.length === 0);
+  const pending = Array.isArray(readinessChecks)
+    ? readinessChecks.filter((check) => check?.status === 'needs_review' && !(onlyListWarnings && check.label === 'Avisos de transición')).length
+    : 0;
+  return listed + pending;
 }

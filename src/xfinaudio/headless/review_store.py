@@ -38,6 +38,9 @@ VARIANT_FIELDS = {
     "blockers",
     "qualityScore",
 }
+# Optional (T10): the readiness checks a variant card adds to its warnings. A review stored
+# before it existed has no such field and still loads.
+VARIANT_REVIEW_COUNT = "readinessReviewCount"
 
 
 def store_path(data_dir: Path) -> Path:
@@ -60,7 +63,11 @@ def _variant(value: Any) -> bool:
     """Accept only the public variant summary the renderer already knows how to read."""
     return (
         isinstance(value, dict)
-        and set(value) == VARIANT_FIELDS
+        and set(value) in (VARIANT_FIELDS, VARIANT_FIELDS | {VARIANT_REVIEW_COUNT})
+        and (
+            VARIANT_REVIEW_COUNT not in value
+            or (type(value[VARIANT_REVIEW_COUNT]) is int and value[VARIANT_REVIEW_COUNT] >= 0)
+        )
         and value["name"] in VARIANT_NAMES
         and isinstance(value["description"], str)
         and type(value["trackCount"]) is int

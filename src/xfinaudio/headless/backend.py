@@ -48,6 +48,7 @@ from xfinaudio.library.scan_service import (
     read_mutagen_tags,
 )
 from xfinaudio.library.track_repository import TrackRepository
+from xfinaudio.quality.dj_readiness import headline_review_count
 from xfinaudio.recommendation.prep_copilot import PrepCopilotPlan
 
 if TYPE_CHECKING:
@@ -631,6 +632,8 @@ class HeadlessBackend:
                         "description": item.description,
                         "trackCount": len(item.recommendation.ordered_tracks),
                         "readiness": item.readiness.status,
+                        # Additive: the checks this variant's headline adds to its warnings (T10).
+                        "readinessReviewCount": headline_review_count(item.recommendation, item.readiness),
                         "warnings": item.warnings,
                         "blockers": item.blockers,
                         "qualityScore": applications[item.name].quality_report.average_transition_score,

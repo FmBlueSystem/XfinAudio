@@ -1385,11 +1385,11 @@ function renderVariants(): void {
     const descriptions:Record<PrepVariant,string>={safe:'Prioriza la cercanía al género solicitado y los límites de preparación.',balanced:'Equilibra la intención de la sesión con conexiones entre géneros etiquetados.',adventurous:'Explora conexiones más amplias conservando las comprobaciones de preparación.'};
     card.append(make('h3', variantNames[variant.name]), make('p', descriptions[variant.name]), readiness);
     const original=make('details');original.append(make('summary','Descripción del motor'),make('p',localizeReviewNotice(variant.description)));card.append(original);
-    // T10: «avisos» adds the readiness checks that need review. A variant summary carries no checks
-    // yet, so the reviewed variant borrows the checks of the review it opened.
+    // T10: «avisos» adds the readiness checks that need review. Each variant summary publishes its own
+    // readinessReviewCount; an older core sends none, so the reviewed variant borrows its review's checks.
     const ownChecks = (variant as { readinessChecks?: unknown }).readinessChecks;
     const checks = ownChecks ?? (review?.variant === variant.name ? (review as { readinessChecks?: unknown }).readinessChecks : undefined);
-    card.append(make('p', `${variant.trackCount} pistas · ${reviewNoticeCount({ warnings: variant.warnings, readinessChecks: checks })} avisos · ${variant.blockers.length} bloqueos`));
+    card.append(make('p', `${variant.trackCount} pistas · ${reviewNoticeCount({ warnings: variant.warnings, readinessChecks: checks, readinessReviewCount: variant.readinessReviewCount })} avisos · ${variant.blockers.length} bloqueos`));
     card.append(make('p', `Puntuación del motor: ${Number.isFinite(variant.qualityScore) ? variant.qualityScore.toLocaleString('es', { maximumFractionDigits: 2 }) : '—'}`, 'field-hint'));
     const button = make('button', review?.variant === variant.name ? 'Volver a revisar' : 'Revisar alternativa', 'button subtle full-width');
     button.type = 'button'; button.dataset.mutation = ''; button.dataset.variant = variant.name;

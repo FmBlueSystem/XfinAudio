@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import math
 from collections.abc import Iterable
 from io import StringIO
 from pathlib import Path
@@ -21,7 +22,7 @@ from xfinaudio.quality.duplicate_tracks import find_duplicate_groups, format_dup
 from xfinaudio.quality.recommendation_quality import RecommendationQualityReport
 from xfinaudio.recommendation.camelot import score_camelot_transition
 from xfinaudio.recommendation.playlist_service import MAX_ADJACENT_BPM_DIFFERENCE_PERCENT, PlaylistRecommendation
-from xfinaudio.recommendation.scoring import bpm_difference_percent, effective_energy_delta, normalized_bpm_pair
+from xfinaudio.recommendation.scoring import bpm_difference_percent, effective_energy_delta
 
 LOGGER = logging.getLogger(__name__)
 
@@ -64,6 +65,18 @@ MAX_SET_BPM_DRIFT_PERCENT = 15.0
 # A clash is a neighbour pair whose keys score 0 under ``score_camelot_transition``.
 _MAX_NAMED_KEY_CLASHES = 5
 
+KEY_CLASH_LABEL = "Compatibilidad armónica"
+BPM_DRIFT_LABEL = "Rango de BPM"
+LONG_TRACK_LABEL = "Pistas muy largas"
+TRACK_LENGTH_LABEL = "Duración de las pistas"
+TRANSITION_WARNINGS_LABEL = "Avisos de transición"
+
+# Advisory checks (T8/T10) describe the shape of a set, not a fault: they only ever
+# need review, never block, and never refuse Live guidance (see ``is_live_ready``).
+ADVISORY_CHECK_LABELS: frozenset[str] = frozenset(
+    {KEY_CLASH_LABEL, BPM_DRIFT_LABEL, LONG_TRACK_LABEL, TRACK_LENGTH_LABEL}
+)
+
 
 class DjReadinessCheck(BaseModel):
     """One operational readiness signal for a DJ playlist."""
@@ -85,6 +98,29 @@ class DjReadinessReport(BaseModel):
     checks: list[DjReadinessCheck]
     blocker_count: int
     review_count: int
+
+
+def is_live_ready(report: DjReadinessReport) -> bool:
+    """Whether Live guidance may use this set: every check is ready, except advisory ones needing review."""
+    return all(
+        check.status == "ready" or (check.status == "needs_review" and check.label in ADVISORY_CHECK_LABELS)
+        for check in report.checks
+    )
+
+
+def headline_review_count(recommendation: PlaylistRecommendation, report: DjReadinessReport) -> int:
+    """The readiness checks a review headline adds to its warnings, each warning counted once.
+
+    The headline already counts every list-level warning («Cambios espectrales», …) one by
+    one. «Avisos de transición» also counts those, so it adds one only when it covers
+    something more: a warning on at least one transition.
+    """
+    transition_only = any(score.warnings for score in recommendation.transition_scores)
+    return sum(
+        1
+        for check in report.checks
+        if check.status == "needs_review" and (check.label != TRANSITION_WARNINGS_LABEL or transition_only)
+    )
 
 
 def build_dj_readiness_report(
@@ -278,20 +314,21 @@ def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
     bpms = [float(track.bpm or 0.0) for track in recommendation.ordered_tracks if is_valid_bpm(track.bpm)]
     if len(bpms) < 2:
         return DjReadinessCheck(
-            label="Rango de BPM", status="ready", detail="Rango de BPM no disponible: hacen falta 2 tempos válidos"
+            label=BPM_DRIFT_LABEL, status="ready", detail="Rango de BPM no disponible: hacen falta 2 tempos válidos"
         )
-    # Half and double tempos fold onto the set's median tempo, the way bpm_difference_percent folds a pair.
+    # Half, double and quarter tempos fold onto the octave nearest the set's median tempo.
     reference = sorted(bpms)[len(bpms) // 2]
-    folded = []
-    for bpm in bpms:
-        folded_reference, folded_bpm = normalized_bpm_pair(reference, bpm)
-        folded.append(folded_bpm * reference / folded_reference)
+    folded = [_nearest_octave(bpm, reference) for bpm in bpms]
     lowest, highest = min(folded), max(folded)
-    drift = bpm_difference_percent(lowest, highest)
-    span = f"un {drift:.0f} % a lo largo del set (de {lowest:.1f} a {highest:.1f})"
+    # Multiply before dividing so a 100 → 115 walk reads exactly 15 %, not 15.000000000000002.
+    drift = (highest - lowest) * 100 / lowest
+    span = (
+        f"un {_above_threshold_text(drift, MAX_SET_BPM_DRIFT_PERCENT)} % a lo largo del set "
+        f"(de {lowest:.1f} a {highest:.1f})"
+    )
     if drift > MAX_SET_BPM_DRIFT_PERCENT:
         return DjReadinessCheck(
-            label="Rango de BPM",
+            label=BPM_DRIFT_LABEL,
             status="needs_review",
             detail=(
                 f"El BPM se aleja {span}, por encima del {MAX_SET_BPM_DRIFT_PERCENT:.0f} % — "
@@ -299,10 +336,28 @@ def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
             ),
         )
     return DjReadinessCheck(
-        label="Rango de BPM",
+        label=BPM_DRIFT_LABEL,
         status="ready",
         detail=f"El BPM varía {span}, dentro del {MAX_SET_BPM_DRIFT_PERCENT:.0f} %",
     )
+
+
+def _nearest_octave(bpm: float, reference: float) -> float:
+    """``bpm`` times 2^k, k in -2..2, whichever lies closest (in ratio) to ``reference``."""
+    return min((bpm * 2.0**k for k in range(-2, 3)), key=lambda candidate: abs(math.log(candidate / reference)))
+
+
+def _decimal_text(value: float, decimals: int) -> str:
+    return f"{value:.{decimals}f}".replace(".", ",")
+
+
+def _above_threshold_text(value: float, threshold: float) -> str:
+    """``value`` with the fewest decimals (0-6) that still read on its own side of ``threshold``."""
+    for decimals in range(7):
+        rounded = round(value, decimals)
+        if (value > threshold) == (rounded > threshold):
+            return _decimal_text(value, decimals)
+    return _decimal_text(value, 6)
 
 
 def _key_label(track: TrackRecord) -> str:
@@ -324,7 +379,7 @@ def _key_clash_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
             continue  # a missing or invalid key is the metadata check's to report
     if not clashes:
         return DjReadinessCheck(
-            label="Compatibilidad armónica",
+            label=KEY_CLASH_LABEL,
             status="ready",
             detail="Todas las transiciones tienen tonalidades que combinan",
         )
@@ -341,7 +396,7 @@ def _key_clash_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
         verb = "combine" if doubtful == 1 else "combinen"
         doubt_note = f"{doubtful} con tonalidad dudosa, puede que sí {verb}; "
     return DjReadinessCheck(
-        label="Compatibilidad armónica",
+        label=KEY_CLASH_LABEL,
         status="needs_review",
         detail=(
             f"{count} {noun} con tonalidades que no combinan: {joined} — "
@@ -394,6 +449,17 @@ def _minutes(seconds: float) -> str:
     return f"{whole // 60}:{whole % 60:02d}"
 
 
+def _minutes_above(seconds: float, threshold: float) -> str:
+    """m:ss, plus tenths (or finer) of a second when whole seconds would not read above ``threshold``."""
+    if int(seconds) > threshold:
+        return _minutes(seconds)
+    for decimals in range(1, 7):
+        rounded = round(seconds, decimals)
+        if rounded > threshold:
+            return f"{_minutes(rounded)},{f'{rounded:.{decimals}f}'.split('.')[1]}"
+    return _minutes(seconds)
+
+
 def _track_name(track: TrackRecord) -> str:
     return track.title or Path(track.path).stem
 
@@ -434,7 +500,7 @@ def _track_length_check(recommendation: PlaylistRecommendation) -> DjReadinessCh
         short = [track for track in known if float(track.duration or 0.0) < SHORT_TRACK_MAX_SECONDS]
     if not short:
         return DjReadinessCheck(
-            label="Duración de las pistas",
+            label=TRACK_LENGTH_LABEL,
             status="ready",
             detail="Duraciones parecidas: no hay versiones cortas en un set de pistas largas",
         )
@@ -444,7 +510,7 @@ def _track_length_check(recommendation: PlaylistRecommendation) -> DjReadinessCh
     count = len(short)
     versions, swap = ("versión corta", "cámbiala") if count == 1 else ("versiones cortas", "cámbialas")
     return DjReadinessCheck(
-        label="Duración de las pistas",
+        label=TRACK_LENGTH_LABEL,
         status="needs_review",
         detail=(
             f"Hay {count} {versions} (menos de {_minutes(SHORT_TRACK_MAX_SECONDS)}) en un set de pistas largas: "
@@ -461,17 +527,21 @@ def _long_track_check(recommendation: PlaylistRecommendation) -> DjReadinessChec
         long = [track for track in known if float(track.duration or 0.0) > LONG_TRACK_MIN_SECONDS]
     if not long:
         return DjReadinessCheck(
-            label="Pistas muy largas",
+            label=LONG_TRACK_LABEL,
             status="ready",
             detail="Duraciones parecidas: no hay pistas muy largas en un set de pistas más cortas",
         )
     joined = _join_names(
-        [f"{_track_name(track)} {_minutes(float(track.duration or 0.0))}" for track in long], _MAX_NAMED_SHORT_TRACKS
+        [
+            f"{_track_name(track)} {_minutes_above(float(track.duration or 0.0), LONG_TRACK_MIN_SECONDS)}"
+            for track in long
+        ],
+        _MAX_NAMED_SHORT_TRACKS,
     )
     count = len(long)
     tracks, swap = ("pista muy larga", "cámbiala") if count == 1 else ("pistas muy largas", "cámbialas")
     return DjReadinessCheck(
-        label="Pistas muy largas",
+        label=LONG_TRACK_LABEL,
         status="needs_review",
         detail=(
             f"Hay {count} {tracks} (más de {_minutes(LONG_TRACK_MIN_SECONDS)}) en un set de pistas más cortas: "
@@ -517,18 +587,18 @@ def _transition_warning_check(recommendation: PlaylistRecommendation) -> DjReadi
         parts = ([f"{transition_count} aviso(s) de transición"] if transition_count else []) + track_parts
         joined = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} y {parts[-1]}"
         return DjReadinessCheck(
-            label="Avisos de transición",
+            label=TRANSITION_WARNINGS_LABEL,
             status="needs_review",
             detail=f"{joined} requieren revisión del DJ antes de exportar",
         )
     if transition_count:
         return DjReadinessCheck(
-            label="Avisos de transición",
+            label=TRANSITION_WARNINGS_LABEL,
             status="needs_review",
             detail=f"{transition_count} aviso(s) requieren revisión del DJ antes de exportar",
         )
     return DjReadinessCheck(
-        label="Avisos de transición",
+        label=TRANSITION_WARNINGS_LABEL,
         status="ready",
         detail="Sin avisos de recomendación ni de transición",
     )

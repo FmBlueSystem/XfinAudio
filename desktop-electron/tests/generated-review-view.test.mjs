@@ -293,3 +293,11 @@ test('T10: the review headline counts the readiness checks that need review toge
     assert.equal(text(f.get('review-readiness-summary')).trim(), 'Revisión recomendada · 1 avisos · 0 bloqueos', 'without readiness checks only the warnings count, as before');
   } finally { f.restore(); }
 });
+
+test('T10: the review headline counts a list warning once when no transition carries a warning', () => {
+  const f = fixture(); try {
+    const checks = [{ label: 'Avisos de transición', status: 'needs_review', detail: '1 aviso(s)' }, { label: 'Rango de BPM', status: 'needs_review', detail: '29 %' }];
+    f.controller.details = { ...f.controller.details, readinessChecks: checks, transitions: [{ index: 1, leftTrackId: 'a', rightTrackId: 'b', totalScore: .9, compatibilityScore: .9, mixabilityScore: .9, components: {}, explanations: [], warnings: [] }] }; f.render();
+    assert.equal(text(f.get('review-readiness-summary')).trim(), 'Revisión recomendada · 2 avisos · 0 bloqueos');
+  } finally { f.restore(); }
+});

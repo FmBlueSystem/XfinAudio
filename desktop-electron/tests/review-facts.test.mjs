@@ -61,3 +61,22 @@ test('T10: the notice count adds the readiness checks that need review to the wa
   assert.equal(reviewNoticeCount({ warnings: ['Espectral'] }), 1, 'a core without checks counts the warnings as before');
   assert.equal(reviewNoticeCount(null), 0);
 });
+
+test('T10: a payload that publishes readinessReviewCount uses it instead of counting its checks', () => {
+  const checks = [{ label: 'Rango de BPM', status: 'needs_review', detail: '29 %' }];
+  assert.equal(reviewNoticeCount({ warnings: ['Espectral'], readinessChecks: checks, readinessReviewCount: 9 }), 10);
+  assert.equal(reviewNoticeCount({ warnings: [], readinessReviewCount: 0 }), 0);
+  assert.equal(reviewNoticeCount({ warnings: ['Espectral'], readinessReviewCount: 'x', readinessChecks: checks }), 2, 'a malformed count falls back to the checks');
+});
+
+test('T10: a list warning is counted once, not again inside «Avisos de transición»', () => {
+  const checks = [
+    { label: 'Avisos de transición', status: 'needs_review', detail: '1 aviso(s)' },
+    { label: 'Rango de BPM', status: 'needs_review', detail: '29 %' },
+  ];
+  const clean = [{ index: 1, warnings: [] }, { index: 2, warnings: [] }];
+  assert.equal(reviewNoticeCount({ warnings: ['Cambios espectrales: MIXED→GREEN'], readinessChecks: checks, transitions: clean }), 2);
+  const warned = [{ index: 1, warnings: ['invalid Camelot key'] }, { index: 2, warnings: [] }];
+  assert.equal(reviewNoticeCount({ warnings: ['Cambios espectrales: MIXED→GREEN'], readinessChecks: checks, transitions: warned }), 3, 'a transition warning still counts its check');
+  assert.equal(reviewNoticeCount({ warnings: ['Cambios espectrales: MIXED→GREEN'], readinessChecks: checks }), 3, 'without transitions the count is unchanged');
+});

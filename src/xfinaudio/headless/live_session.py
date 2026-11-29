@@ -91,7 +91,8 @@ class LiveGuidance:
             raise BackendError("live_not_ready", "A current fully ready reviewed set is required")
         source = load_source(self.backend, {"kind": "review", "reviewId": review_id})
         if (
-            source.readiness != "ready"
+            # «needs_review» from advisory checks alone is fine; live_session_ready judges every check.
+            source.readiness not in {"ready", "needs_review"}
             or source.blockers
             or not live_session_ready(
                 review.recommendation,

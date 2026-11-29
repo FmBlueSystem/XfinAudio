@@ -141,7 +141,7 @@ export function createGeneratedReviewView(root: HTMLElement, controller: Generat
     alert.hidden = !controller.error; alert.textContent = controller.error;
     historyStatus.hidden = !controller.status; historyStatus.textContent = controller.status ?? '';
     undo.disabled = blocked || !controller.canUndo; redo.disabled = blocked || !controller.canRedo;
-    summary.textContent = `${readiness[controller.snapshot.readiness]} · ${reviewNoticeCount({ warnings: controller.snapshot.warnings, readinessChecks: details?.readinessChecks })} avisos · ${controller.snapshot.blockers.length} bloqueos`;
+    summary.textContent = `${readiness[controller.snapshot.readiness]} · ${reviewNoticeCount({ warnings: controller.snapshot.warnings, readinessChecks: details?.readinessChecks, transitions: details?.transitions })} avisos · ${controller.snapshot.blockers.length} bloqueos`;
     load.hidden = Boolean(details); load.disabled = blocked;
     if (details !== renderedDetails) {
       renderedDetails = details; evidenceBody.replaceChildren(); notices.replaceChildren();
