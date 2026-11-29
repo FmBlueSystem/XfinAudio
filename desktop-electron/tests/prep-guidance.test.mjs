@@ -63,6 +63,13 @@ test('S9: the summary labels its parts and uses the Spanish strategy name', () =
   assert.equal(prepSummaries({ ...fields, end: 'b' }, false, strategyLabel).music, 'Estrategia: Hora punta · Género: Pop & Dance · Con pista de cierre · Nombre: 90s');
   assert.equal(rememberedNameLine('90s'), 'Nombre de la sesión anterior: 90s');
 });
+test('T12: the summary names the chosen época, with one or both ends, and nothing without one', () => {
+  const fields = { name: '90s', count: '20', minutes: '', role: '', start: '', end: '', genre: 'Pop & Dance', strategy: 'peak_time', required: [], excluded: [] };
+  assert.equal(prepSummaries({ ...fields, yearMin: '1980', yearMax: '1989' }, false, strategyLabel).music, 'Estrategia: Hora punta · Género: Pop & Dance · Época: 1980–1989 · Nombre: 90s');
+  assert.equal(prepSummaries({ ...fields, yearMin: '1980', yearMax: '' }, false, strategyLabel).music, 'Estrategia: Hora punta · Género: Pop & Dance · Época: desde 1980 · Nombre: 90s');
+  assert.equal(prepSummaries({ ...fields, yearMin: ' ', yearMax: '1989' }, false, strategyLabel).music, 'Estrategia: Hora punta · Género: Pop & Dance · Época: hasta 1989 · Nombre: 90s');
+  assert.equal(prepSummaries({ ...fields, yearMin: '', yearMax: '' }, false, strategyLabel).music, 'Estrategia: Hora punta · Género: Pop & Dance · Nombre: 90s');
+});
 test('S10: the generating line names the variants, the engine step and the elapsed seconds', () => {
   assert.equal(generatingLine(3, 0), 'Generando 3 variantes… · 0 s');
   assert.equal(generatingLine(3, 4.7), 'Generando 3 variantes… · 4 s');

@@ -1,11 +1,18 @@
 import type {PrepFields} from './model.js';
 
+/** T12: the chosen época, labelled like the other parts; empty when neither end is set. */
+function eraSummary(min: string | undefined, max: string | undefined): string {
+  const from = (min ?? '').trim(), to = (max ?? '').trim();
+  if (from && to) return `Época: ${from}–${to}`;
+  if (from) return `Época: desde ${from}`;
+  return to ? `Época: hasta ${to}` : '';
+}
 /** Presentation only: all values still pass through buildPrepInput unchanged. */
 export function prepSummaries(fields: PrepFields, dirty: boolean, label: (name: string) => string = (name) => name): {size:string;music:string;tracks:string;saved:string} {
   return {
     size: fields.minutes.trim() ? `${fields.minutes} minutos · hasta ${fields.count} pistas` : `${fields.count} pistas solicitadas · sin duración objetivo`,
     // S9: every part says what it is, and the strategy shows its Spanish name, not its id.
-    music: [`Estrategia: ${fields.strategy ? label(fields.strategy) : 'predeterminada'}`, fields.genre.trim() ? `Género: ${fields.genre.trim()}` : '', fields.end ? 'Con pista de cierre' : '', fields.name.trim() ? `Nombre: ${fields.name.trim()}` : ''].filter(Boolean).join(' · '),
+    music: [`Estrategia: ${fields.strategy ? label(fields.strategy) : 'predeterminada'}`, fields.genre.trim() ? `Género: ${fields.genre.trim()}` : '', fields.end ? 'Con pista de cierre' : '', eraSummary(fields.yearMin, fields.yearMax), fields.name.trim() ? `Nombre: ${fields.name.trim()}` : ''].filter(Boolean).join(' · '),
     tracks: `${fields.required.length} obligatorias · ${fields.excluded.length} excluidas`,
     saved: `${dirty ? 'Cambios sin guardar' : 'Guardar o restaurar'} · solo género, obligatorias y excluidas`,
   };
