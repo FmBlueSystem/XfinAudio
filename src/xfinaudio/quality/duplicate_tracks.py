@@ -203,7 +203,9 @@ class _RepeatSignature:
     ``artist`` and ``title`` are the pool key's, with the artist in its
     comparison form and a doubled title folded; ``None`` when the pool key is.
     ``recording_title`` is the strict title rule B compares, ``None`` when rule
-    B cannot apply (no raw artist, no title, no duration or no valid BPM).
+    B cannot apply (no raw artist, no title, no duration or no valid BPM). A
+    NaN or infinite duration counts as no duration, so it never reaches the
+    duration cells.
     """
 
     artist: str | None
@@ -217,16 +219,17 @@ def _signature(track: TrackRecord) -> _RepeatSignature:
     key = _same_song_key(track)
     artist = None if key is None else _artist_comparison_form(key[0])
     title = None if key is None else key[1]
+    duration = track.duration if track.duration is not None and math.isfinite(track.duration) else None
     recording_title = None
     if (
         key is not None
         and normalize_artist_for_playlist_grouping(track.artist or "")
-        and track.duration is not None
+        and duration is not None
         and track.bpm is not None
         and is_valid_bpm(track.bpm)
     ):
         recording_title = normalize_title_for_playlist_grouping(track.title or "") or None
-    return _RepeatSignature(artist, title, recording_title, track.duration, track.bpm)
+    return _RepeatSignature(artist, title, recording_title, duration, track.bpm)
 
 
 def _signatures_repeat(left: _RepeatSignature, right: _RepeatSignature) -> bool:
