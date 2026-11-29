@@ -17,8 +17,9 @@ asked for by the DJ in their own words:
   having one exact BPM, and a read-only command, `bpm_review`, lists the
   half/double and 2/3 BPM disagreements for review.
 - **«Aviso de tonalidad dudosa»** — a second key detector, **essentia**, runs in
-  the background and the app shows **«Tonalidad dudosa: otro detector dice 9A»**
-  when the Mixed In Key key disagrees with it. Mixed In Key still decides the key.
+  the background and the app marks the key with a short **«8A ⚠ 9A?»**, and the
+  tooltip **«Tonalidad dudosa: otro detector dice 9A»**, when the Mixed In Key
+  key disagrees with it. Mixed In Key still decides the key.
 
 Two of them add database columns (schema **v7 → v9**), so **after updating, the
 library needs one rescan and one profile run** before the new flags and warnings
@@ -99,9 +100,11 @@ track's key with essentia `KeyExtractor`, twice on the same decode (profiles
 - **Rule:** a key is **«dudosa»** when the stored Mixed In Key key equals
   **neither** the `edma` nor the `bgate` estimate. A track without an estimate or
   without a stored key is never doubtful.
-- **UI:** wherever a library track's key is shown, a doubtful key carries plain
-  Spanish text such as **«Tonalidad dudosa: otro detector dice 9A»**, or
-  «…otros detectores dicen 9A y 10B» when the two profiles differ.
+- **UI:** wherever a library track's key is shown, a doubtful key carries a
+  short amber mark on the same line, **«8A ⚠ 9A?»**, or «⚠ 9A/10B?» when the two
+  profiles differ, so the row keeps its height. The full Spanish sentence,
+  **«Tonalidad dudosa: otro detector dice 9A»** or «…otros detectores dicen 9A
+  y 10B», is the hover tooltip and what a screen reader reads.
 - **Recommendation:** for a pair with a doubtful key, the harmonic component
   counts at **0.75**, once per pair, with a warning such as «la compatibilidad
   armónica cuenta al 75%». The pair is never rejected, and pairs with no doubtful

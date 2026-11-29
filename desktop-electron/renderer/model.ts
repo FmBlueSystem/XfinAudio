@@ -139,11 +139,17 @@ export function keyDoubtText(track: Pick<Track, 'keyDoubtful' | 'keyEstimate'>):
     ? `Tonalidad dudosa: otro detector dice ${estimate.edma}`
     : `Tonalidad dudosa: otros detectores dicen ${estimate.edma} y ${estimate.bgate}`;
 }
-/** Key text: the stored key, plus the doubt warning when the other detector disagrees. */
+/** Short visible doubt mark, «⚠ 9A?» or «⚠ 9A/10B?» when the two profiles differ; empty when the key is not doubtful. */
+export function keyDoubtMark(track: Pick<Track, 'keyDoubtful' | 'keyEstimate'>): string {
+  const estimate = track.keyEstimate;
+  if (track.keyDoubtful !== true || !estimate) return '';
+  return estimate.edma === estimate.bgate ? `⚠ ${estimate.edma}?` : `⚠ ${estimate.edma}/${estimate.bgate}?`;
+}
+/** Key text: the stored key, plus the short doubt mark when the other detector disagrees. */
 export function keyText(track: Pick<Track, 'key' | 'keyDoubtful' | 'keyEstimate'>): string {
-  const doubt = keyDoubtText(track);
+  const mark = keyDoubtMark(track);
   const value = track.key || '—';
-  return doubt ? `${value} · ${doubt}` : value;
+  return mark ? `${value} ${mark}` : value;
 }
 export function hasPrepMetadata(track: Track): boolean {
   return Number.isFinite(track.bpm) && (track.bpm ?? 0) > 0 && Boolean(track.key)

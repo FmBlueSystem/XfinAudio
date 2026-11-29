@@ -20,7 +20,7 @@ Why this rule: on 400 sampled tracks, Mixed In Key matched `edma` exactly on 68.
 
 ## UI
 
-Wherever a library track's key is shown — the library and review tables, the saved-playlist editor and the opening-track picker — a doubtful key carries plain Spanish text next to it: «Tonalidad dudosa: otro detector dice 9A» when both detectors agree, or «Tonalidad dudosa: otros detectores dicen 9A y 10B» when they differ (`keyDoubtText`/`keyText` in `desktop-electron/renderer/model.ts`). The backend sends `keyDoubtful` and `keyEstimate` (`{"edma": …, "bgate": …}` or `null`) on every public track. Live-follow deck entries come from Serato history, not library tracks, and show no warning.
+Wherever a library track's key is shown — the library and review tables, the saved-playlist editor and the opening-track picker — a doubtful key carries a short amber mark on the same line, «8A ⚠ 9A?» when both detectors agree, or «8A ⚠ 9A/10B?» (mark «⚠ 9A/10B?») when they differ (`keyDoubtMark`/`keyText` in `desktop-electron/renderer/model.ts`). The mark never wraps, so a doubtful row is as tall as any other, and the ⚠ glyph, not the colour, carries the meaning. The full plain Spanish sentence, «Tonalidad dudosa: otro detector dice 9A» or «Tonalidad dudosa: otros detectores dicen 9A y 10B» (`keyDoubtText`), is the hover tooltip and what a screen reader reads (`keyDoubtMarker`/`describeKeyDoubt` in `desktop-electron/renderer/key-doubt-view.ts`). The backend sends `keyDoubtful` and `keyEstimate` (`{"edma": …, "bgate": …}` or `null`) on every public track. Live-follow deck entries come from Serato history, not library tracks, and show no warning.
 
 ## Recommendation
 

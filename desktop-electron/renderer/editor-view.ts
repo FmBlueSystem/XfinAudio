@@ -1,5 +1,6 @@
 import { bpmText, formatDuration, keyText } from './model.js';
 import type { Readiness } from './model.js';
+import { keyDoubtMarker } from './key-doubt-view.js';
 import type { EditorTrack, SavedPlaylistEditor } from './editor.js';
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag); node.textContent = text; node.className = className; return node;
@@ -113,7 +114,10 @@ export function createEditorView(root: HTMLElement, editor: SavedPlaylistEditor,
           const control = button(`${id}-${index}`, caption, action); control.disabled = blocked || disabled;
           control.setAttribute('aria-label', `${caption} ${index + 1}: ${track.title || 'Sin título'}`); rowControls.set(`${id}-${index}`, control); group.append(control);
         }
-        controls.append(group); row.append(make('td', String(index + 1), 'track-index'), title, make('td', `${bpmText(track)} BPM · ${keyText(track)} · Energía ${track.energy ?? '—'}`), state, controls); body.append(row);
+        controls.append(group); const doubt = keyDoubtMarker(track); const energy = `Energía ${track.energy ?? '—'}`;
+        const metadata = doubt ? make('td') : make('td', `${bpmText(track)} BPM · ${keyText(track)} · ${energy}`);
+        if (doubt) metadata.append(make('span', `${bpmText(track)} BPM · ${track.key || '—'}`), doubt, make('span', ` · ${energy}`));
+        row.append(make('td', String(index + 1), 'track-index'), title, metadata, state, controls); body.append(row);
       });
       table.append(head, body); tableScroll.replaceChildren(table);
     }

@@ -86,7 +86,8 @@ tbody tr.playing { background: #1b302f; }
 .track-name span { font-size: 10px; color: #808793; }
 .numeric { font-variant-numeric: tabular-nums; }
 .key-pill { display: inline-block; min-width: 31px; text-align: center; border-radius: 4px; padding: 4px 6px; background: #273b37; color: #b7ded2; font-size: 10px; }
-.key-doubt { display: block; margin-top: 4px; color: #e7c27a; font-size: 10px; white-space: normal; }
+/* Doubtful key: one short inline mark («⚠ 9A?») that never wraps, so the row keeps its height; the ⚠ glyph, not the colour, carries the meaning. */
+.key-doubt { display: inline; margin-left: 6px; color: #e7c27a; font-size: 10px; white-space: nowrap; cursor: help; }
 .energy-value { color: #a5b9b7; font-variant-numeric: tabular-nums; }
 .track-play { background: transparent; color: #b8c3ca; border: 1px solid #41474e; border-radius: 50%; width: 28px; height: 28px; font-size: 10px; }
 .track-play:hover { background: #2c4744; color: var(--cyan); border-color: #518a81; }

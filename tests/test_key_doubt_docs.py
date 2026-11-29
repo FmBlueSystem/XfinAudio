@@ -40,6 +40,18 @@ def test_key_doubt_doc_states_the_rule_the_factor_and_the_warning() -> None:
     assert "schema v9" in doc
 
 
+@pytest.mark.parametrize("relative", ["README.md", "docs/key-doubt-warning.md", "docs/release-notes-v2.42.0.md"])
+def test_docs_describe_the_short_doubt_mark_and_its_tooltip(relative: str) -> None:
+    """The UI shows a short «⚠ 9A?» mark and keeps the full sentence for hover and screen readers (L38)."""
+    doc = read(relative)
+
+    assert "«8A ⚠ 9A?»" in doc
+    assert "«⚠ 9A/10B?»" in doc
+    assert "«Tonalidad dudosa: otro detector dice 9A»" in doc
+    assert "tooltip" in doc
+    assert "screen reader" in doc or "lector de pantalla" in doc
+
+
 @pytest.mark.parametrize("relative", ["NOTICE.md", "docs/key-doubt-warning.md", "docs/release-notes-v2.42.0.md"])
 def test_docs_state_where_the_essentia_install_fails(relative: str) -> None:
     """The marker cannot express libc or macOS version, so those hosts fail to install (PR #409)."""
