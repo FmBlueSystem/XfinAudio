@@ -8,6 +8,7 @@ from typing import Any
 
 from xfinaudio.audio.key_estimate import key_is_doubtful
 from xfinaudio.library.models import TrackRecord
+from xfinaudio.recommendation.playlist_service import known_release_year
 
 
 class BackendError(Exception):
@@ -52,6 +53,8 @@ def _public_track(track: TrackRecord) -> dict[str, Any]:
         "energy": track.energy_level,
         "duration": track.duration,
         "genre": track.genre or "",
+        # Crear lista asks whether to use the opening track's decade (S8); unknown is None.
+        "year": known_release_year(track),
         "audioFormat": track.audio_format,
         "audioCodec": track.audio_codec,
         "bitrateKbps": track.bitrate_kbps,
