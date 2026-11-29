@@ -282,15 +282,52 @@ def _energy_continuity_check(recommendation: PlaylistRecommendation) -> DjReadin
     )
 
 
+# Per-pair warnings that describe one track, not the transition: the scorer emits
+# them once per side, so a track in the middle of a list shows up twice. They are
+# counted once per track path (T4/S5). Prefix -> wording for the breakdown.
+_PER_TRACK_WARNING_KINDS: tuple[tuple[str, str], ...] = (
+    ("Tempo variable en la ", "con tempo variable"),
+    ("Tonalidad dudosa en la ", "con tonalidad dudosa"),
+)
+
+
+def _per_track_warning_path(warning: str, prefix: str, left_path: str, right_path: str) -> str | None:
+    side = warning[len(prefix) :]
+    if side.startswith("pista izquierda"):
+        return left_path
+    if side.startswith("pista derecha"):
+        return right_path
+    return None
+
+
 def _transition_warning_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck:
-    warning_count = len(recommendation.warnings) + sum(
-        len(score.warnings) for score in recommendation.transition_scores
-    )
-    if warning_count:
+    transition_count = len(recommendation.warnings)
+    tracks_by_kind: dict[str, set[str]] = {wording: set() for _, wording in _PER_TRACK_WARNING_KINDS}
+    for score in recommendation.transition_scores:
+        for warning in score.warnings:
+            path = None
+            for prefix, wording in _PER_TRACK_WARNING_KINDS:
+                if warning.startswith(prefix):
+                    path = _per_track_warning_path(warning, prefix, score.left_path, score.right_path)
+                    if path is not None:
+                        tracks_by_kind[wording].add(path)
+                    break
+            if path is None:
+                transition_count += 1
+    track_parts = [f"{len(paths)} pista(s) {wording}" for wording, paths in tracks_by_kind.items() if paths]
+    if track_parts:
+        parts = ([f"{transition_count} aviso(s) de transición"] if transition_count else []) + track_parts
+        joined = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} y {parts[-1]}"
         return DjReadinessCheck(
             label="Avisos de transición",
             status="needs_review",
-            detail=f"{warning_count} aviso(s) requieren revisión del DJ antes de exportar",
+            detail=f"{joined} requieren revisión del DJ antes de exportar",
+        )
+    if transition_count:
+        return DjReadinessCheck(
+            label="Avisos de transición",
+            status="needs_review",
+            detail=f"{transition_count} aviso(s) requieren revisión del DJ antes de exportar",
         )
     return DjReadinessCheck(
         label="Avisos de transición",
