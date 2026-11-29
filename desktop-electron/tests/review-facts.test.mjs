@@ -28,7 +28,8 @@ test('every readiness label keeps its own fix and an unknown label shows only it
   for (const label of ['Continuidad de BPM', 'Continuidad de energía', 'Avisos de transición', 'Puntuación media de transición']) {
     assert.equal(fix(label).fix, 'Mira la columna Mezcla: reemplaza o mueve una pista de las transiciones débiles.', label);
   }
-  assert.equal(fix('Pistas repetidas').fix, 'Reemplaza una de las pistas repetidas.');
+  // T5: the fix names the row action and the one-step shortcut the warning now carries.
+  assert.deepEqual(fix('Pistas repetidas'), { label: 'Pistas repetidas', detail: 'detalle', fix: 'Reemplaza una de las pistas repetidas desde su fila o con «Resolver repetidos».', action: 'duplicates' });
   for (const label of ['Tamaño de la lista', 'Pistas obligatorias']) {
     assert.equal(fix(label).fix, 'Vuelve a generar con otra cantidad o con otras pistas obligatorias.', label);
   }

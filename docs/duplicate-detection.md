@@ -60,3 +60,34 @@ Dolly Parton. Rule B needs both a duration and a BPM.
 The tolerant artist comparison and the doubled-title fold apply only to the
 playlist repeat warning. The candidate-pool key and the Library screen's
 display filter keep their exact comparisons.
+
+## Replacing repeats in «Revisar y exportar»
+
+The review table marks every row of a repeat group with a «Repetida» badge,
+using the same rules as the warning (`duplicateGroups` in the review payload,
+1-based positions). Each marked row that the set controls do not protect has a
+«Reemplazar» action.
+
+- **«Reemplazar»** opens a compact panel with up to three candidates
+  (`review.candidates`). Each shows BPM · key · energy · duration, a listen
+  button that uses the preview player, and the change it would make, for
+  example «Sale X → Entra Y · Transiciones 7→8: 0,95 → 0,90 · 8→9: 0,93 → 0,91
+  · se quita 1 repetido». Only the two transitions around the row change.
+  The ranking is the same as the single-replacement edit
+  (`ranked_replacements`, first entry = what `review.compare` offers). A
+  candidate that would be another version of a track still in the list is never
+  offered. Opening the panel applies nothing; «Usar» applies the chosen track
+  through `review.swap` as one undo step. The «Reemplazar» button of the
+  «Ajustar una pista» selector opens the same panel; «Subir», «Bajar»,
+  «Posición» and «Retirar y completar» work as before.
+- **«Resolver repetidos»** on the «Pistas repetidas» warning
+  (`review.resolve_duplicates`) keeps the first member of each group (or its
+  protected member) and replaces every other member with its best candidate,
+  all as **one** edit. «Deshacer» restores the list with its repeats. A member
+  that is protected or has no eligible candidate stays and is reported in
+  `duplicates.kept`. A list without repeats is refused with `no_duplicates`.
+
+While candidates, a comparison or the resolution run, the review shows a
+loading line («Buscando reemplazos…», «Comparando reemplazo local…»). The
+preview copy is Spanish: «Solo es una vista previa; todavía no se ha aplicado
+nada.»

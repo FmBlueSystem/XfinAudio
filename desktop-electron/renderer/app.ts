@@ -168,6 +168,9 @@ let prepSettings:PrepSettingsController|undefined;
 let prepSettingsBootstrapPending=typeof api?.prepSettings==='function'&&typeof api?.savePrepSettings==='function';
 let renderPrepSettings=():void=>{};
 let renderGeneratedReview=():void=>{};
+// T5: the review editor, when the host offers it; the table's «Reemplazar» and the duplicate
+// warning's «Resolver repetidos» reach the core through it, like every other review edit.
+let reviewEditor:GeneratedReviewController|null=null;
 const prepSettingsAvailable=():boolean=>typeof api?.prepSettings==='function'&&typeof api?.savePrepSettings==='function';
 let renderProfiles=():void=>{};
 let renderProfileSettings=():void=>{};
@@ -690,7 +693,9 @@ if(['reviewDetails','reviewCompare','reviewRemove','reviewReorder'].every(key=>t
     applied:value=>applyReview(value),
     perform:(label,task,apply,failure)=>perform('review-edit',label,task,value=>{apply(value);showStatus('Revisión local actualizada');},false,failure),
   });
-  renderGeneratedReview=createGeneratedReviewView(element('generated-review-container'),generatedReview,{canAct:()=>coreAvailable&&!gate.busy});
+  reviewEditor=generatedReview;
+  renderGeneratedReview=createGeneratedReviewView(element('generated-review-container'),generatedReview,{canAct:()=>coreAvailable&&!gate.busy,isPlaying:id=>player.isPlaying(id),
+    play:track=>{if(coreAvailable)void player.select(track).catch(()=>showStatus('No se puede abrir esta pista','Comprueba que siga disponible',true));}});
 }
 if(prepSettingsAvailable()){
   prepSettings=new PrepSettingsController(api,{
@@ -1011,8 +1016,17 @@ function explainDeferredRead(next: Route): void {
   const label = element('operation-label').textContent.trim() || 'Operación en curso';
   showStatus(label, `La pantalla «${titles[next]}» se actualizará cuando termine la operación en curso. Los datos ya cargados siguen disponibles; los controles que modifican datos permanecen desactivados mientras tanto.`);
 }
+/** T5: the 0-based rows the core reported as repeats, each with the editor's «Reemplazar». */
+interface RepeatedRows { rows: Set<number>; replace: ((track: Track) => void) | null; protectedIds: Set<string>; }
+function repeatedRows(value: ReviewResult): RepeatedRows | null {
+  const rows = new Set((value.duplicateGroups ?? []).flatMap(group => group.positions.map(position => position - 1)));
+  if (!rows.size) return null;
+  const editor = reviewEditor;
+  const replace = editor?.canListCandidates && editor.editable ? (track: Track) => { if (coreAvailable && !gate.busy && !editor.pending) void editor.candidates(track.id); } : null;
+  return { rows, replace, protectedIds: new Set((value as Partial<DetailedReview>).protectedTrackIds ?? []) };
+}
 /** `transitions` is the per-transition score of a review; without it (a core that sends none) the table is unchanged. */
-function renderTable(target: string, tracks: Track[], transitions: number[] | null = null): void {
+function renderTable(target: string, tracks: Track[], transitions: number[] | null = null, repeated: RepeatedRows | null = null): void {
   const isLibrary=target==='library-table';
   const table = make('table','',isLibrary?'library-grid':'');
   table.setAttribute('aria-label', target === 'library-table' ? 'Pistas de la biblioteca' : 'Pistas de la selección');
@@ -1038,6 +1052,7 @@ function renderTable(target: string, tracks: Track[], transitions: number[] | nu
     row.append(make('td', String(index + 1).padStart(2, '0'), 'track-index'));
     const name = make('td', '', 'track-name');
     name.append(make('strong', track.title || 'Sin título'));
+    if (repeated?.rows.has(index)) name.append(make('span', 'Repetida', 'track-badge repeated'));
     if(isLibrary)row.append(name,make('td',track.artist||'No disponible'),make('td',track.genre||'No disponible'));
     else {name.append(make('span',track.artist||'Artista desconocido'));row.append(name);}
     row.append(make('td', bpmText(track), 'numeric'));
@@ -1063,6 +1078,15 @@ function renderTable(target: string, tracks: Track[], transitions: number[] | nu
     button.setAttribute('aria-label', `Escuchar ${track.title}`);
     button.addEventListener('click', () => { if (coreAvailable && activeKind !== 'loudness'&&!activeKind.startsWith('legacy')) void player.select(track).catch(() => showStatus('No se puede abrir esta pista', 'Su identificador no es válido', true)); });
     action.append(button);
+    if (repeated?.rows.has(index) && repeated.replace && !repeated.protectedIds.has(track.id)) {
+      const replace = repeated.replace;
+      const swap = make('button', 'Reemplazar', 'button subtle track-replace');
+      swap.type = 'button'; swap.id = `review-replace-${index}`; swap.dataset.mutation = '';
+      swap.disabled = !coreAvailable || gate.busy;
+      swap.setAttribute('aria-label', `Reemplazar ${track.title}`);
+      swap.addEventListener('click', () => replace(track));
+      action.append(swap);
+    }
     row.append(action);
     body.append(row);
   });
@@ -1339,6 +1363,13 @@ function renderReview(): void {
       const item = make('li');
       item.append(make('span', localizeReviewNotice(check.detail)));
       if (check.fix) item.append(make('p', check.fix, 'field-hint'));
+      if (check.action === 'duplicates' && reviewEditor?.canResolveDuplicates && reviewEditor.editable) {
+        const editor = reviewEditor;
+        const resolve = make('button', 'Resolver repetidos', 'button subtle');
+        resolve.type = 'button'; resolve.id = 'review-fixes-duplicates'; resolve.dataset.mutation = '';
+        resolve.addEventListener('click', () => { if (coreAvailable && !gate.busy && !editor.pending) void editor.resolveDuplicates(); });
+        item.append(resolve);
+      }
       if (check.action === 'metadata') {
         const open = make('button', 'Completar metadatos', 'button subtle');
         open.type = 'button'; open.id = 'review-fixes-metadata';
@@ -1350,7 +1381,7 @@ function renderReview(): void {
     section.append(list);
     notices.append(section);
   }
-  renderTable('review-table', review.tracks, transitionScoresOf(review));
+  renderTable('review-table', review.tracks, transitionScoresOf(review), repeatedRows(review));
   element<HTMLInputElement>('save-name').value = review.name || 'Mi sesión';
   // S6: the same form stores a saved list as a new playlist of its own.
   const saved = review.variant === 'saved';

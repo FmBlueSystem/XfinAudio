@@ -25,3 +25,43 @@ test('a track jumps to any typed position in one call and out-of-range input nev
 test('S6: a saved list with a reviewId edits like a generated one, and one without it never reaches the core',async()=>{const f=fixture();f.change({...review(),variant:'saved'});assert.equal(f.controller.editable,true);await f.controller.remove('b'.repeat(64));assert.deepEqual(f.calls[0],['remove',{reviewId:'review-1',trackId:'b'.repeat(64)}]);assert.equal(f.current.reviewId,'review-2');f.change({...review(),variant:'saved',reviewId:''});assert.equal(f.controller.editable,false);await f.controller.remove('b'.repeat(64));assert.equal(f.calls.length,1);assert.equal(f.current.reviewId,'');});
 test('an older bridge without replace asks for an update instead of sending',async()=>{const f=fixture({reviewReplace:undefined});await f.controller.compare('b'.repeat(64));await f.controller.replace();assert.equal(f.calls.some(([kind])=>kind==='replace'),false);assert.match(f.controller.error,/Actualiza la aplicación/);});
 test('small fixes S1: a repeated track moves from the row the user chose, not from its first copy',async()=>{const f=fixture();const a=track('a'),b=track('b'),c=track('c');f.change({...review(),tracks:[a,b,a,c]});await f.controller.move(a.id,1,2);assert.deepEqual(f.calls[0],['reorder',{reviewId:'review-1',trackIds:[a.id,b.id,c.id,a.id]}]);f.change({...review(),tracks:[a,b,a,c]});await f.controller.moveTo(a.id,4,2);assert.deepEqual(f.calls[1],['reorder',{reviewId:'review-1',trackIds:[a.id,b.id,c.id,a.id]}]);f.change({...review(),tracks:[a,b,a,c]});await f.controller.move(a.id,1,1);assert.deepEqual(f.calls[2],['reorder',{reviewId:'review-1',trackIds:[b.id,a.id,a.id,c.id]}]);});
+// T5 (S3): ranked candidates for one row, «Usar» through review.swap, and «Resolver repetidos».
+const candidateList=(reviewId)=>({reviewId,trackId:'b'.repeat(64),position:2,message:'Solo es una vista previa; todavía no se ha aplicado nada.',candidates:['d','e','f'].map(id=>({track:track(id),transitions:[{from:1,to:2,before:.95,after:.9},{from:2,to:3,before:.93,after:.91}],removesDuplicate:true,duplicatesRemoved:1}))});
+test('candidates load for the exact revision behind a loading state and «Usar» swaps the chosen one',async()=>{
+ const sent=[];let finish;
+ const f=fixture({reviewCandidates:(i)=>{sent.push(['candidates',i]);return new Promise(resolve=>{finish=resolve;});},reviewSwap:async(i)=>{sent.push(['swap',i]);return review('review-2');}});
+ assert.equal(f.controller.canListCandidates,true);
+ const pending=f.controller.candidates('b'.repeat(64));
+ assert.equal(f.controller.pending,true);assert.equal(f.controller.loading,'Buscando reemplazos…');assert.equal(f.controller.candidateList,null);
+ finish(candidateList('review-1'));await pending;
+ assert.equal(f.controller.loading,'');assert.deepEqual(sent[0],['candidates',{reviewId:'review-1',trackId:'b'.repeat(64)}]);
+ assert.equal(f.controller.candidateList.candidates.length,3);assert.equal(f.current.reviewId,'review-1');
+ await f.controller.useCandidate(f.controller.candidateList.candidates[1]);
+ assert.deepEqual(sent[1],['swap',{reviewId:'review-1',trackId:'b'.repeat(64),replacementTrackId:'e'.repeat(64)}]);
+ assert.equal(f.current.reviewId,'review-2');assert.equal(f.controller.candidateList,null);
+});
+test('candidates of an older revision are never offered or used',async()=>{
+ const sent=[];const f=fixture({reviewCandidates:async(i)=>candidateList(i.reviewId),reviewSwap:async(i)=>{sent.push(i);return review('review-2');}});
+ await f.controller.candidates('b'.repeat(64));const offered=f.controller.candidateList.candidates[0];
+ f.change(review('review-9'));assert.equal(f.controller.candidateList,null);
+ await f.controller.useCandidate(offered);assert.deepEqual(sent,[]);
+});
+test('comparing shows its own loading label while it runs',async()=>{
+ let finish;const f=fixture({reviewCompare:(i)=>new Promise(resolve=>{finish=()=>resolve({reviewId:i.reviewId,available:false,replacement:null,message:'x',original:review(),proposed:review()});})});
+ const pending=f.controller.compare('b'.repeat(64));assert.match(f.controller.loading,/Comparando reemplazo/);finish();await pending;assert.equal(f.controller.loading,'');
+});
+test('«Resolver repetidos» is one edit and undo restores the previous list',async()=>{
+ const sent=[];const before=review('review-1');
+ const resolved={...review('review-2'),tracks:[track('a'),track('d'),track('c')],canUndo:true,duplicates:{replaced:1,kept:[]}};
+ const f=fixture({reviewResolveDuplicates:async(i)=>{sent.push(['resolve',i]);return resolved;},reviewUndo:async(i)=>{sent.push(['undo',i]);return {...review('review-3'),canRedo:true};}});
+ assert.equal(f.controller.canResolveDuplicates,true);
+ await f.controller.resolveDuplicates();
+ assert.deepEqual(sent[0],['resolve',{reviewId:'review-1'}]);assert.equal(f.current.reviewId,'review-2');
+ assert.equal(f.controller.status,'1 pista repetida reemplazada. Deshacer restaura la lista anterior.');
+ await f.controller.undo();
+ assert.deepEqual(sent[1],['undo',{reviewId:'review-2'}]);assert.deepEqual(f.current.tracks,before.tracks);
+});
+test('a host without the new commands keeps the old single comparison',async()=>{
+ const f=fixture();assert.equal(f.controller.canListCandidates,false);assert.equal(f.controller.canResolveDuplicates,false);
+ await f.controller.candidates('b'.repeat(64));await f.controller.resolveDuplicates();assert.deepEqual(f.calls,[]);
+});
