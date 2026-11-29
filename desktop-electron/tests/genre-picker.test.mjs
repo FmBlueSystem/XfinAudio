@@ -290,3 +290,20 @@ test('the chosen genre still travels as genreFocus with the same validation', ()
   assert.equal('genreFocus' in model.buildPrepInput(fields, tracks, []), false, 'no choice sends no genre focus');
   assert.throws(() => model.buildPrepInput({ ...fields, genre: 'x'.repeat(101) }, tracks, []), /100 caracteres/);
 });
+test('a load that finishes after the opening track changed requests the new track catalog', async () => {
+  const pending = [];
+  const f = fixture({ seed: seedId, catalog: () => new Promise((resolve) => pending.push(resolve)) });
+  try {
+    f.view.sync(); await settle();
+    assert.equal(f.calls.length, 1);
+    const otherSeed = 'b'.repeat(64);
+    f.get('prep-start').value = otherSeed;
+    f.view.sync(); await settle();
+    assert.equal(f.calls.length, 1, 'a pending load is not duplicated');
+    pending.shift()(full); await settle();
+    assert.equal(f.calls.length, 2, 'the stale result triggers a reload');
+    assert.equal(f.calls[1].startTrackId, otherSeed);
+    pending.shift()(full); await settle();
+    assert.equal(f.calls.length, 2, 'a current result does not reload again');
+  } finally { f.restore(); }
+});

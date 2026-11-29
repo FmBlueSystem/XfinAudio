@@ -133,6 +133,9 @@ export function createGenrePickerView(host: GenrePickerHost): GenrePickerView {
       catalog = null; loadedSeed = currentSeed; loadedGenre = currentGenre;
       renderSelection(); close(); announce(GENRE_LOAD_FAILED);
     } finally { loading = false; }
+    // A seed or genre change while this request was pending was skipped above: ask again
+    // for the current one instead of leaving the stale catalog in place.
+    if ((seedId() !== currentSeed || storedGenre() !== currentGenre) && host.canAct()) { void load(); return; }
     if (open && catalog) renderOptions(input.value);
   };
   const show = (): void => {
