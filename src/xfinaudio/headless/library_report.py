@@ -77,6 +77,10 @@ _STAGE_NAMES = (
 Row = dict[str, str]
 
 
+# What the shared output refusals of bpm_review name as not saved.
+REPORT_NOUN = "el informe"
+
+
 def _row(section: str, **values: str) -> Row:
     return {column: spreadsheet_safe_text(values.get(column, "")) for column in COLUMNS} | {"seccion": section}
 
@@ -279,10 +283,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.output is not None:
-            check_output(args.output, args.data_dir)
+            check_output(args.output, args.data_dir, REPORT_NOUN)
         artists, genres, unanalyzable = build_report(args.data_dir)
         rows = [*artists, *(genres or []), *unanalyzable]
-        handle = None if args.output is None else open_new_output(args.output)
+        handle = None if args.output is None else open_new_output(args.output, REPORT_NOUN)
     except ReviewError as error:
         print(error, file=sys.stderr)
         return 2

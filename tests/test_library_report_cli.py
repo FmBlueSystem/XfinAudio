@@ -190,6 +190,20 @@ def test_report_output_refuses_an_existing_file(library, capsys) -> None:
     assert (target.read_bytes(), target.stat().st_mtime_ns) == before
 
 
+def test_report_refusals_name_the_report_not_the_list(library, capsys) -> None:
+    root, data = library
+    existing = root / "House/House/00s/a.flac"
+
+    assert library_report.main(["--data-dir", str(data), "--output", str(data / "tracks.db")]) == 2
+    library_err = capsys.readouterr().err
+    assert library_report.main(["--data-dir", str(data), "--output", str(existing)]) == 2
+    existing_err = capsys.readouterr().err
+
+    assert library_err.startswith(f"No se guardó el informe: {data / 'tracks.db'} es un archivo de la biblioteca")
+    assert existing_err.startswith(f"No se guardó el informe: {existing} ya existe.")
+    assert "la lista" not in library_err + existing_err
+
+
 def test_report_reports_a_missing_database(tmp_path: Path, capsys) -> None:
     assert library_report.main(["--data-dir", str(tmp_path)]) == 2
 

@@ -298,7 +298,7 @@ class ProfileCompletion:
             # Additive: False when essentia cannot be imported and the key stage is skipped.
             **({"keyAvailable": "key" in runnable} if has_key else {}),
             "edgeNotApplicableCount": len(edge_not_applicable),
-            # Additive: known-undecodable tracks leave «pendientes» for «no se pueden analizar».
+            # pendingCount excludes unanalyzable tracks; ready + pending + unanalyzable = total.
             "pendingCount": len(records) - ready - len(unanalyzable),
             "unanalyzableCount": len(unanalyzable),
             "failedCount": len(failed),
@@ -405,10 +405,10 @@ class ProfileCompletion:
                                 if identity is not None and profile is None:
                                     self._note_failure(str(path), stage, identity)
                             elif str(path) in self.decode_failures:
-                                known, stages = self.decode_failures[str(path)]
+                                known, failed_stages = self.decode_failures[str(path)]
                                 self.decode_failures[str(path)] = (
                                     known,
-                                    {k: v for k, v in stages.items() if k != stage},
+                                    {k: v for k, v in failed_stages.items() if k != stage},
                                 )
                             progress(done, ready, failed)
                         analyzed += len(futures)

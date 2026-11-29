@@ -75,14 +75,19 @@ def connect_read_only(db_path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
 
 
-def open_new_output(output: Path) -> TextIO:
-    """Create ``output`` exclusively, so a file that appeared after the check is never replaced."""
+def _exists_message(output: Path, noun: str) -> str:
+    return f"No se guardó {noun}: {output} ya existe. Elige un archivo nuevo; este comando no reemplaza archivos."
+
+
+def open_new_output(output: Path, noun: str = "la lista") -> TextIO:
+    """Create ``output`` exclusively, so a file that appeared after the check is never replaced.
+
+    ``noun`` names what was not saved in the refusal («la lista», «el informe»).
+    """
     try:
         return output.open("x", encoding="utf-8", newline="")
     except FileExistsError as error:
-        raise ReviewError(
-            f"No se guardó la lista: {output} ya existe. Elige un archivo nuevo; este comando no reemplaza archivos."
-        ) from error
+        raise ReviewError(_exists_message(output, noun)) from error
 
 
 def review_rows(db_path: Path) -> list[dict[str, str]]:
@@ -137,17 +142,17 @@ def _is_library_file(output: Path, data_dir: Path) -> bool:
     )
 
 
-def check_output(output: Path, data_dir: Path) -> None:
-    """Refuse the library's own database files and any existing path as the output file."""
+def check_output(output: Path, data_dir: Path, noun: str = "la lista") -> None:
+    """Refuse the library's own database files and any existing path as the output file.
+
+    ``noun`` names what was not saved in the refusal («la lista», «el informe»).
+    """
     if _is_library_file(output, data_dir):
         raise ReviewError(
-            f"No se guardó la lista: {output} es un archivo de la biblioteca de XfinAudio. "
-            "Elige otro nombre para el CSV."
+            f"No se guardó {noun}: {output} es un archivo de la biblioteca de XfinAudio. Elige otro nombre para el CSV."
         )
     if output.exists() or output.is_symlink():
-        raise ReviewError(
-            f"No se guardó la lista: {output} ya existe. Elige un archivo nuevo; este comando no reemplaza archivos."
-        )
+        raise ReviewError(_exists_message(output, noun))
 
 
 def write_rows(rows: list[dict[str, str]], stream: TextIO) -> None:
