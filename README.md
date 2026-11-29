@@ -374,11 +374,11 @@ Manual DJ-selected anchor/order tracks are still respected as controls; the guar
 
 ### Variable-tempo tracks («BPM variable»)
 
-The scan reads Serato's own beatgrid (`SERATO_BEATGRID`, FLAC/Vorbis files) without writing anything. A grid with more than one marker means the tempo changes inside the track (typical of live-played music), so its single BPM is not exact. Such a track shows «BPM variable» next to its BPM in the library, the list editor and the opening-track picker.
+The scan reads Serato's own beatgrid (`SERATO_BEATGRID`, FLAC/Vorbis files) without writing anything. When the grid has more than one marker and its segments' tempos differ by more than 2 % (slowest to fastest, relative to the median), the tempo really changes inside the track (typical of live-played music), so its single BPM is not exact. Serato also adds markers for small drifts, which stay fixed tempo: on the author's library this flags 3 828 of 10 370 gridded tracks instead of 8 182 with the marker count alone. Such a track shows «BPM variable» next to its BPM in the library, the list editor and the opening-track picker.
 
 A pair with a variable-tempo track is kept: its BPM difference is reduced by 2 points, both in the BPM score and in the 3% adjacency guardrail above (so it may sit up to 5% apart), and the transition carries the warning «Tempo variable…». Fixed-tempo pairs score and pass the guardrail exactly as before.
 
-Limits: Mixed In Key's `BEATGRID` holds a single tempo and does not set the flag; MP3/AIFF files keep Serato's grid in a binary ID3 frame the scan does not keep, so they never show «BPM variable». An existing library shows no flags until it is rescanned once with this version.
+Limits: Mixed In Key's `BEATGRID` holds a single tempo and does not set the flag; MP3/AIFF files keep Serato's grid in a binary ID3 frame the scan does not keep, so they never show «BPM variable». An existing library shows no flags, or the earlier marker-count flags, until it is rescanned once with this version. See `docs/bpm-variable-and-review.md` for the threshold measurement.
 
 To review tracks where Mixed In Key's BPM and Serato's grid BPM disagree as half/double (ratio 2 within 2%) or 2/3-3/2 (ratio 1.5 within 2%), run the read-only list:
 
@@ -1089,11 +1089,11 @@ Los anchors/órdenes seleccionados manualmente por el DJ siguen siendo controles
 
 ### Temas de tempo variable («BPM variable»)
 
-El escaneo lee la grilla de beats propia de Serato (`SERATO_BEATGRID`, archivos FLAC/Vorbis) sin escribir nada. Si la grilla tiene más de un marcador, la velocidad cambia dentro del tema (pasa mucho con música tocada en vivo) y su BPM único no es exacto. Ese tema muestra «BPM variable» junto a su BPM en la biblioteca, el editor de listas y el buscador del tema de apertura.
+El escaneo lee la grilla de beats propia de Serato (`SERATO_BEATGRID`, archivos FLAC/Vorbis) sin escribir nada. Si la grilla tiene más de un marcador y la velocidad de sus tramos cambia más de un 2 % (del más lento al más rápido, respecto de la mediana), la velocidad cambia de verdad dentro del tema (pasa mucho con música tocada en vivo) y su BPM único no es exacto. Serato también agrega marcadores por pequeños desvíos, que siguen contando como tempo fijo: en la biblioteca del autor se marcan 3 828 de 10 370 temas con grilla, en lugar de 8 182 contando solo marcadores. Ese tema muestra «BPM variable» junto a su BPM en la biblioteca, el editor de listas y el buscador del tema de apertura.
 
 Un par con un tema de tempo variable se mantiene: a su diferencia de BPM se le restan 2 puntos, tanto en el puntaje de BPM como en la regla del 3% de arriba (puede quedar hasta a un 5%), y la transición lleva el aviso «Tempo variable…». Los pares de tempo fijo puntúan y pasan la regla exactamente igual que antes.
 
-Límites: el `BEATGRID` de Mixed In Key guarda un solo tempo y no marca el tema; los MP3/AIFF guardan la grilla de Serato en una etiqueta ID3 binaria que el escaneo no conserva, así que nunca muestran «BPM variable». Una biblioteca ya existente no muestra marcas hasta que se vuelve a escanear una vez con esta versión.
+Límites: el `BEATGRID` de Mixed In Key guarda un solo tempo y no marca el tema; los MP3/AIFF guardan la grilla de Serato en una etiqueta ID3 binaria que el escaneo no conserva, así que nunca muestran «BPM variable». Una biblioteca ya existente no muestra marcas, o conserva las marcas anteriores por cantidad de marcadores, hasta que se vuelve a escanear una vez con esta versión. Ver `docs/bpm-variable-and-review.md` para la medición del umbral.
 
 Para revisar los temas en que el BPM de Mixed In Key y el de la grilla de Serato no coinciden por doble/mitad (proporción 2 con margen del 2%) o por 2/3-3/2 (proporción 1,5 con margen del 2%), usa la lista de solo lectura:
 

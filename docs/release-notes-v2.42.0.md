@@ -12,7 +12,8 @@ asked for by the DJ in their own words:
   comment or description fields again**, in any format. Loudness goes only into
   its own tag.
 - **«BPM de tempo variable aparte»** — tracks whose Serato beatgrid has more
-  than one tempo marker are flagged **«BPM variable»**, are no longer treated as
+  than one tempo marker and whose grid segments differ by more than 2 % in
+  tempo are flagged **«BPM variable»**, are no longer treated as
   having one exact BPM, and a read-only command, `bpm_review`, lists the
   half/double and 2/3 BPM disagreements for review.
 - **«Aviso de tonalidad dudosa»** — a second key detector, **essentia**, runs in
@@ -51,8 +52,15 @@ there is no separate tag-write switch.
 ## Variable-tempo BPM: «BPM variable» and `bpm_review`
 
 A track is **tempo variable** when its Serato beatgrid (`SERATO_BEATGRID`, read
-read-only) has **more than one marker**. Serato writes one marker for a fixed
-grid and adds one per tempo change.
+read-only) has **more than one marker** **and** the tempos of its segments
+spread **more than 2 %** (`(max − min) / median`, segment BPM =
+`60 · beats / (next position − position)`). Serato also adds markers for small
+drifts: on the author's library the marker count alone flagged 8 182 of the
+10 370 gridded tracks (79 %), most of them agreeing with Mixed In Key within
+0.5 %. With the 2 % spread rule 3 828 are flagged (36.9 %): 24.3 % of the tracks
+where Mixed In Key and Serato agree within 0.5 %, and 95.3 % of those more than
+2 % apart. The measurement table is in
+[docs/bpm-variable-and-review.md](bpm-variable-and-review.md).
 
 What changed:
 
@@ -132,6 +140,8 @@ missing) and idempotent, and each writes the usual pre-migration copy first
 the migration fails. No existing value is changed or deleted. But the new
 columns start empty:
 
+- The spread rule adds no column. A library already scanned with the
+  marker-count rule keeps those flags until it is **rescanned once**.
 - Until the library is **rescanned once**, every track reads as fixed tempo,
   no «BPM variable» is shown, and `bpm_review` reports that there is no Serato
   BPM yet.

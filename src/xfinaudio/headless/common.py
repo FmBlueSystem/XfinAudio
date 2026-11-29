@@ -38,7 +38,8 @@ def _public_track(track: TrackRecord) -> dict[str, Any]:
         "title": track.title or Path(track.path).stem,
         "artist": track.artist or "",
         "bpm": track.bpm,
-        # Serato's grid has more than one tempo marker: the BPM is not one number.
+        # Serato's grid has more than one marker AND its segment-tempo spread exceeds
+        # VARIABLE_TEMPO_SPREAD_PERCENT (2 %, metadata/serato_beatgrid.py): the BPM is not one number.
         "bpmVariable": track.tempo_variable,
         "key": track.camelot_key,
         # «Tonalidad dudosa»: the stored key equals neither essentia estimate (audio/key_estimate.py).

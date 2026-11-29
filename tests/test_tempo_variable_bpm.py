@@ -1,9 +1,9 @@
 """Variable-tempo tracks are detected, stored and scored apart (S3).
 
 Detection rule: a track is "tempo variable" when its Serato beatgrid
-(``SERATO_BEATGRID``) holds more than one marker. Serato writes one marker for a
-fixed grid and adds one per tempo change, so a second marker is the evidence the
-grid's single terminal BPM does not describe the whole track. Mixed In Key's
+(``SERATO_BEATGRID``) holds more than one marker and its segment tempos spread
+more than 2 % (see tests/test_serato_beatgrid_segments.py). Serato also adds
+markers for small drifts, so the marker count alone is not the evidence. Mixed In Key's
 ``BEATGRID`` carries one ``tempo`` only and contributes no marker count.
 """
 
