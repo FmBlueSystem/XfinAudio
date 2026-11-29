@@ -414,6 +414,10 @@ The desktop app limits the interactive recommendation pool so a large library re
 
 The pool keeps selected priority tracks, then favors compatible candidates based on shared vibe terms and closeness to anchors. This prevents the app from blocking while still keeping recommendations anchored in DJ intent.
 
+The pool is sized by the slot: about 8 candidates per track the set will place, between 25 and 150. When the set traces an energy shape (Hora punta / «Máxima energía», Calentamiento, Harmonic Journey, Build), the pool takes candidates from each energy level in turn, so it keeps the levels the shape needs instead of only the opening's own level. Each prep variant (safe, balanced, adventurous) re-cuts its own pool with the same size and the same energy spread. A strategy that holds one level (Same Energy, Chill) keeps the narrower cut ranked by closeness to the opening. «Máxima energía» is a sustained high plateau: it stays high from the start and does not build up to a peak.
+
+*Cómo se reparte la energía:* la lista de candidatas se dimensiona según el set (unas 8 por pista, entre 25 y 150). Cuando la intención dibuja una forma de energía (por ejemplo «Máxima energía»), las candidatas se toman de cada nivel de energía por turnos, también en cada variante, para que una apertura E7 pueda llegar a las pistas E8–E9 compatibles. «Máxima energía» mantiene la energía alta durante todo el set; no sube poco a poco hasta un pico.
+
 ### Background workers for UI responsiveness
 
 Long operations run away from the Qt UI thread:

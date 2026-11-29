@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.fixtures.cohesion_zero_library import library, snapshot
+from tests.fixtures.cohesion_zero_library import base_cut_library, library, snapshot
 from xfinaudio.application.playlist_edit_assessment import assess_playlist_edit
 from xfinaudio.audio.spectral_profile import CURRENT_ANALYSIS_VERSION
 from xfinaudio.headless.backend import HeadlessBackend
@@ -126,8 +126,12 @@ def test_edit_assessment_uses_the_same_cohesion() -> None:
 
 @pytest.mark.parametrize("key", sorted(GOLDEN))
 def test_cohesion_zero_matches_the_base_golden(key: str) -> None:
-    """Golden captured from base d8218df with tests/fixtures/cohesion_zero_library.snapshot(0.0)."""
-    assert json.loads(json.dumps(snapshot(0.0)))[key] == GOLDEN[key]
+    """Golden captured from base d8218df with tests/fixtures/cohesion_zero_library.snapshot(0.0).
+
+    Run on the tracks base's 25-track variant cut kept (`base_cut_library`), so the
+    T3 slot-sized cut cannot change which tracks the plan sees.
+    """
+    assert json.loads(json.dumps(snapshot(0.0, tracks=base_cut_library())))[key] == GOLDEN[key]
 
 
 # --- Production callers read the user's setting (default 0.5) -------------------

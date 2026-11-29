@@ -11,6 +11,8 @@ import random
 from xfinaudio.application.playlist_edit_assessment import assess_playlist_edit
 from xfinaudio.audio.spectral_profile import SpectralProfile
 from xfinaudio.library.models import TrackRecord
+from xfinaudio.recommendation.candidate_pool import build_recommendation_pool
+from xfinaudio.recommendation.controls import DJControls
 from xfinaudio.recommendation.playlist_service import (
     PlaylistRecommendation,
     recommendation_swapped,
@@ -65,9 +67,23 @@ def _recommendation(recommendation: PlaylistRecommendation) -> dict[str, object]
     }
 
 
-def snapshot(spectral_cohesion: float = 0.0) -> dict[str, object]:
-    """Generation, swap, replace and edit-assessment output for one cohesion."""
+def base_cut_library() -> list[TrackRecord]:
+    """The 25 tracks base d8218df's per-variant re-cut kept, in library order.
+
+    T3 widened that cut to the slot-sized pool, so on the 30-track library the
+    plan now sees every track and picks a different order. Feeding the golden
+    run the tracks the old cut kept takes the pool out of the comparison: what
+    stays pinned is the cohesion-0.0 scoring of generation, swap, replace and
+    edit assessment, which the pool change must not touch.
+    """
     tracks = library()
+    kept = {track.path for track in build_recommendation_pool(tracks, DJControls(), limit=25)}
+    return [track for track in tracks if track.path in kept]
+
+
+def snapshot(spectral_cohesion: float = 0.0, tracks: list[TrackRecord] | None = None) -> dict[str, object]:
+    """Generation, swap, replace and edit-assessment output for one cohesion."""
+    tracks = library() if tracks is None else tracks
     out: dict[str, object] = {}
     plan = build_prep_copilot_plan(
         tracks,

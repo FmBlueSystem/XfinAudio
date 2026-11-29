@@ -5,7 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from xfinaudio.library.models import TrackRecord
-from xfinaudio.recommendation.candidate_pool import build_recommendation_pool, dedupe_recommendation_duplicates
+from xfinaudio.recommendation.candidate_pool import (
+    build_recommendation_pool,
+    dedupe_recommendation_duplicates,
+    pool_size_for_slot,
+)
 from xfinaudio.recommendation.controls import DJControls
 from xfinaudio.recommendation.energy_arc import traces_an_arc
 from xfinaudio.recommendation.loudness_policy import DEFAULT_LOUDNESS_BAND, LoudnessBand
@@ -15,17 +19,9 @@ from xfinaudio.recommendation.playlist_service import (
     resolve_color_anchor_path,
 )
 
-# How many candidates the optimizer gets per track it will actually place.
-# Measured on a 10,367-track library with a 30-minute slot at two minutes per
-# track (15 tracks): mean transition score ran 0.8811 at a pool of 50, 0.8936 at
-# 80, 0.9057 at 120. More options genuinely help -- the earlier reading that
-# quality peaked at 50 came from trimming to a fixed count of 10, not from
-# filling a slot.
-_CANDIDATES_PER_PLACED_TRACK = 8
-# Past this the gain stops paying: a pool of 160 scored 0.9083 against 0.9057 at
-# 120, a third of a percent, for 2.33s per set against 0.93s.
-_MAX_POOL = 150
-_MIN_POOL = 25
+# The slot-sized pool rule lives in `recommendation.candidate_pool` so the prep
+# variants re-cut their pools with the same size; it is re-exported here for the
+# desktop adapters that already import it from this boundary.
 
 
 @dataclass(frozen=True)
@@ -40,17 +36,6 @@ class RecommendationCandidateContext:
 
     records: list[TrackRecord] = field(default_factory=list)
     color_anchor_path: str | None = None
-
-
-def pool_size_for_slot(*, slot_minutes: float, played_seconds_per_track: float) -> int:
-    """Return how many candidates to gather for a slot of this length.
-
-    A fixed pool cannot serve both a 30-minute and a 3-hour set: at 50 the track
-    count bottomed out at 11 whatever the slot, because compatible candidates
-    ran out before the slot filled.
-    """
-    expected_tracks = max(1.0, slot_minutes * 60 / max(played_seconds_per_track, 1.0))
-    return int(min(_MAX_POOL, max(_MIN_POOL, expected_tracks * _CANDIDATES_PER_PLACED_TRACK)))
 
 
 def plan_recommendation_candidates(
@@ -133,4 +118,5 @@ __all__ = [
     "RecommendationCandidateContext",
     "plan_recommendation_candidate_context",
     "plan_recommendation_candidates",
+    "pool_size_for_slot",
 ]

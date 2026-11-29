@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.recommendation import candidate_pool
 from xfinaudio.recommendation.controls import DJControls
+from xfinaudio.recommendation.energy_arc import traces_an_arc
 from xfinaudio.recommendation.familiarity import FamiliaritySignal
 from xfinaudio.recommendation.loudness_policy import DEFAULT_LOUDNESS_BAND, LoudnessBand
 from xfinaudio.recommendation.playlist_service import (
@@ -210,10 +211,12 @@ def _build_variant(
     )
     # Without an anchor-narrowed pool, the optimizer receives a scattered BPM
     # sample and the 3% adjacency gate can leave only the anchor behind.
+    spread_energy, pool_limit = _variant_pool_cut(intent)
     recommendation_pool = candidate_pool.build_recommendation_pool(
         [track for track in variant_tracks if track.path not in intent.excluded_paths],
         controls,
-        limit=max(25, intent.target_track_count),
+        limit=pool_limit,
+        spread_energy=spread_energy,
         protected_path=color_anchor_path,
         familiarity=familiarity,
         familiarity_weight=familiarity_weight,
@@ -285,6 +288,25 @@ def _build_variant(
         blockers=blockers,
         pool_notes=tuple(pool_notes),
     )
+
+
+def _variant_pool_cut(intent: DJSetIntent) -> tuple[bool, int]:
+    """Return ``(spread_energy, limit)`` for one variant's re-cut of its pool.
+
+    A shape that moves (``traces_an_arc``) gets the same cut the shared pool got
+    upstream (``application/recommendation_candidates.py``): slot-sized and
+    spread across energy levels. Ranked by similarity alone and cut to 25, an E7
+    opening's pool kept 2 of its 75 E8+ tracks and peak_time came out flat at E7
+    (T3/S6). A held level keeps the narrow similarity cut it always had.
+    """
+    arc_name = intent.slot_role or intent.strategy
+    if not traces_an_arc(arc_name):
+        return False, max(25, intent.target_track_count)
+    limit = candidate_pool.pool_size_for_slot(
+        slot_minutes=intent.target_minutes or intent.target_track_count * PREP_PLAYED_SECONDS_PER_TRACK / 60,
+        played_seconds_per_track=PREP_PLAYED_SECONDS_PER_TRACK,
+    )
+    return True, max(limit, intent.target_track_count)
 
 
 def period_keeps_track(intent: DJSetIntent, track: TrackRecord) -> bool:
