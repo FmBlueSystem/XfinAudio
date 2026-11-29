@@ -472,9 +472,22 @@ test('T10: a variant card counts its readiness checks that need review with its 
  try{
   await f.generate();
   const card=name=>text(f.nodes().find(node=>node.children.includes(variantButton(f,name))));
-  assert.match(card('balanced'),/2 pistas · 5 avisos · 0 bloqueos/,'the reviewed variant adds its 4 pending checks to its 1 warning');
+  assert.match(card('balanced'),/2 pistas · 4 avisos · 0 bloqueos/,'the reviewed variant adds its pending checks to its 1 warning; «Avisos de transición» is skipped like in the headline, since no transition has a warning');
+  assert.match(text(f.get('review-readiness-summary')),/4 avisos · 0 bloqueos/);
   assert.match(card('safe'),/2 pistas · 1 avisos · 0 bloqueos/,'a variant that publishes its own checks counts them');
   assert.match(card('adventurous'),/2 pistas · 0 avisos · 0 bloqueos/);
+ }finally{f.restore();}
+});
+
+test('T10: an old stored review without readinessReviewCount counts the reviewed card like its headline',async()=>{
+ const pending=['Rango de BPM','Avisos de transición'].map(label=>({label,status:'needs_review',detail:'Revisa'}));
+ const variants=plan().variants.map(variant=>variant.name==='balanced'?{...variant,readiness:'needs_review',warnings:['Espectral']}:variant);
+ const f=await fixture({generatePrep:async()=>detailed({planId:'plan',variants,readiness:'needs_review',warnings:['Espectral'],readinessChecks:pending})});
+ try{
+  await f.generate();
+  const card=name=>text(f.nodes().find(node=>node.children.includes(variantButton(f,name))));
+  assert.match(text(f.get('review-readiness-summary')),/2 avisos · 0 bloqueos/,'the headline skips «Avisos de transición» when no transition has a warning of its own');
+  assert.match(card('balanced'),/2 pistas · 2 avisos · 0 bloqueos/,'the card borrows the reviewed transitions along with the checks');
  }finally{f.restore();}
 });
 

@@ -178,6 +178,30 @@ def test_drift_text_never_rounds_onto_the_threshold() -> None:
     assert "." not in check.detail.split("(de ")[1].split(")")[0]
 
 
+def test_drift_past_the_precision_limit_reads_as_an_inequality() -> None:
+    tracks = [_track(i, bpm=b) for i, b in enumerate([100.0, 115.0000001])]
+    check = _check(tracks, "Rango de BPM")
+    assert check.status == "needs_review"
+    assert check.detail.startswith("El BPM se aleja más del 15 % a lo largo del set (de 100,0 a más de 115,0)")
+    assert "15,000000" not in check.detail
+    assert "115,000000" not in check.detail
+
+
+def test_drift_of_exactly_fifteen_percent_stays_ready() -> None:
+    tracks = [_track(i, bpm=b) for i, b in enumerate([100.0, 115.0])]
+    check = _check(tracks, "Rango de BPM")
+    assert check.status == "ready"
+    assert check.detail == "El BPM varía un 15 % a lo largo del set (de 100,0 a 115,0), dentro del 15 %"
+
+
+def test_long_track_past_the_precision_limit_reads_as_an_inequality() -> None:
+    tracks = [_track(i, duration=720.0000001 if i == 5 else 300.0) for i in range(6)]
+    check = _check(tracks, "Pistas muy largas")
+    assert check.status == "needs_review"
+    assert "T5 más de 12:00 " in check.detail
+    assert "T5 12:00" not in check.detail
+
+
 def test_drift_range_never_reads_on_the_wrong_side_of_the_threshold() -> None:
     tracks = [_track(i, bpm=b) for i, b in enumerate([100.04, 104, 108, 112, 115.04, 115.04])]
     check = _check(tracks, "Rango de BPM")

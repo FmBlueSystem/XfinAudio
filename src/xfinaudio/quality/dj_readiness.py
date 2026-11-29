@@ -323,7 +323,7 @@ def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
     # Multiply before dividing so a 100 → 115 walk reads exactly 15 %, not 15.000000000000002.
     drift = (highest - lowest) * 100 / lowest
     span = (
-        f"un {_above_threshold_text(drift, MAX_SET_BPM_DRIFT_PERCENT)} % a lo largo del set "
+        f"{_above_threshold_text(drift, MAX_SET_BPM_DRIFT_PERCENT)} % a lo largo del set "
         f"({_bpm_range_text(lowest, highest, drift > MAX_SET_BPM_DRIFT_PERCENT)})"
     )
     if drift > MAX_SET_BPM_DRIFT_PERCENT:
@@ -350,12 +350,14 @@ def _nearest_octave(bpm: float, reference: float) -> float:
 def _bpm_range_text(lowest: float, highest: float, above: bool) -> str:
     """«de a a b» with a decimal comma and the fewest decimals (1-6) whose own drift reads on the
     same side of the threshold as the real one, so the range never contradicts the percentage."""
-    decimals = 1
     for decimals in range(1, 7):
         low, high = round(lowest, decimals), round(highest, decimals)
         if low > 0 and ((high - low) * 100 / low > MAX_SET_BPM_DRIFT_PERCENT) == above:
-            break
-    return f"de {_decimal_text(lowest, decimals)} a {_decimal_text(highest, decimals)}"
+            return f"de {_decimal_text(lowest, decimals)} a {_decimal_text(highest, decimals)}"
+    # Past the precision limit only a drift above the threshold can still hide (a drift at or
+    # under it reads exactly on the limit, which agrees): say the top is above its rounded value.
+    top = math.floor(highest * 10) / 10
+    return f"de {_decimal_text(lowest, 1)} a más de {_decimal_text(top, 1)}"
 
 
 def _decimal_text(value: float, decimals: int) -> str:
@@ -363,12 +365,13 @@ def _decimal_text(value: float, decimals: int) -> str:
 
 
 def _above_threshold_text(value: float, threshold: float) -> str:
-    """``value`` with the fewest decimals (0-6) that still read on its own side of ``threshold``."""
+    """«un ``value``» with the fewest decimals (0-6) that still read on its own side of ``threshold``;
+    past that precision limit, «más del ``threshold``» so the text never contradicts the status."""
     for decimals in range(7):
         rounded = round(value, decimals)
         if (value > threshold) == (rounded > threshold):
-            return _decimal_text(value, decimals)
-    return _decimal_text(value, 6)
+            return f"un {_decimal_text(value, decimals)}"
+    return f"más del {_decimal_text(threshold, 0)}"
 
 
 def _key_label(track: TrackRecord) -> str:
@@ -461,14 +464,16 @@ def _minutes(seconds: float) -> str:
 
 
 def _minutes_above(seconds: float, threshold: float) -> str:
-    """m:ss, plus tenths (or finer) of a second when whole seconds would not read above ``threshold``."""
+    """m:ss, plus tenths (or finer) of a second when whole seconds would not read above ``threshold``;
+    «más de m:ss» when even six decimals would not."""
     if int(seconds) > threshold:
         return _minutes(seconds)
     for decimals in range(1, 7):
         rounded = round(seconds, decimals)
         if rounded > threshold:
             return f"{_minutes(rounded)},{f'{rounded:.{decimals}f}'.split('.')[1]}"
-    return _minutes(seconds)
+    # Past the precision limit the length still reads on the threshold: say it is above it.
+    return f"más de {_minutes(threshold)}"
 
 
 def _track_name(track: TrackRecord) -> str:

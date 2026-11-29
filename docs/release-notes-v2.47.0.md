@@ -8,8 +8,8 @@ Date: 2026-11-29
 more findings from testing a full set-preparation cycle, this time about lists
 that came out flat or quietly drifted:
 
-- **The energy arc now spans at least 3 steps**, so a library whose candidates
-  sit at E7–E8 still gets a build and a peak instead of a flat list.
+- **The energy arc now spans at least 3 steps**, so when the candidates only
+  sit at E7–E8 one energy step no longer outweighs a key clash.
 - **Three new review checks** name key clashes, a BPM range over 15 % after
   octave folding, and tracks over 12:00.
 - **Advisory checks never block** the export or Live guidance.
@@ -21,14 +21,19 @@ No schema change: **no rescan and no profile run are needed** after updating.
 ## Energy arc: a minimum span of 3 steps
 
 Before this version, the energy arc was laid over the energies the candidates
-actually had. When those were only E7 and E8, the arc had one step to work
-with, and a «Máxima energía» list came out as 18 tracks at E7 and 2 at E8, with
-no build and no peak.
+actually had. When those were only E7 and E8, that single step carried the
+whole arc bonus, so staying one level higher outweighed a key clash and a
+«Máxima energía» list chained clashes to reach E8.
+
+The normalisation reduces the arc bonus for narrow energy ranges: one level is
+now worth at most a third of the arc's weight, so one energy step no longer
+outweighs a key clash. «Máxima energía» (`peak_time`) is still a sustained high
+plateau: it stays high from the start and does not build up to a peak.
 
 What changed:
 
 - The arc is normalised over **at least 3 energy levels**. A narrower range is
-  widened: the build, warm-up, peak and harmonic-journey shapes keep their top
+  widened: the build, warm-up, peak-time and harmonic-journey shapes keep their top
   at the highest energy, and the other shapes keep the range's midpoint.
 - A range that already spans 3 steps or more is used as it is.
 
