@@ -16,7 +16,7 @@ from xfinaudio.audio.spectral_profile import ColorName, SpectralProfile
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.metadata.tempo import is_valid_bpm
 from xfinaudio.quality.duplicate_tracks import RepeatIndex
-from xfinaudio.recommendation.bpm_band import anchored_band
+from xfinaudio.recommendation.bpm_band import anchored_band, exceeds_set_drift, set_drift
 from xfinaudio.recommendation.controls import AppliedControls, DJControls, apply_controls, preserved_control_paths
 from xfinaudio.recommendation.energy_arc import traces_an_arc
 from xfinaudio.recommendation.loudness_policy import DEFAULT_LOUDNESS_BAND, LoudnessBand
@@ -1120,11 +1120,98 @@ def recommend_playlist(
     own (``chill`` holds a level rather than climbing) still applies when asked
     for by name.
 
-    ``anchor_bpm_band`` keeps a sized set with an opening inside the readiness
-    BPM band around that opening (`bpm_band.anchored_band`), so neighbour-sized
-    steps cannot walk it into another tempo. When the band leaves the set short
-    the call is repeated without it and the longer result wins: the band never
-    costs the DJ a track. With no opening, or no size, nothing changes.
+    ``anchor_bpm_band`` is a guard, not a default. The list is generated
+    unbanded first and returned unchanged unless readiness would flag its
+    «Rango de BPM». Only then, for a sized set with an opening, is it generated
+    again with the pool held inside the 15 % band around that opening
+    (`bpm_band.anchored_band`). The banded list replaces the unbanded one only
+    when it is not shorter -- same or more tracks and, for a slot in minutes,
+    same or more timed minutes with no more untimed tracks -- and it really
+    narrows the spread. With no opening, or no size, nothing changes.
+    """
+    unbanded, band_applies = _recommend_playlist_pass(
+        tracks,
+        strategy_name,
+        controls,
+        weights_override,
+        strategy_registry,
+        spectral_cohesion,
+        target_count,
+        target_duration_minutes,
+        played_seconds_per_track,
+        color_anchor_path,
+        loudness_band,
+        arc_strategy,
+        banded=False,
+    )
+    if not (anchor_bpm_band and band_applies and exceeds_set_drift(set_drift(unbanded.ordered_tracks))):
+        return unbanded
+    banded, _ = _recommend_playlist_pass(
+        tracks,
+        strategy_name,
+        controls,
+        weights_override,
+        strategy_registry,
+        spectral_cohesion,
+        target_count,
+        target_duration_minutes,
+        played_seconds_per_track,
+        color_anchor_path,
+        loudness_band,
+        arc_strategy,
+        banded=True,
+    )
+    if _band_is_worth_it(banded, unbanded, target_duration_minutes, played_seconds_per_track):
+        return banded
+    return unbanded
+
+
+def _band_is_worth_it(
+    banded: PlaylistRecommendation,
+    unbanded: PlaylistRecommendation,
+    target_duration_minutes: float | None,
+    played_seconds_per_track: float | None,
+) -> bool:
+    """Whether the banded list is no shorter than the unbanded one and narrows its BPM spread.
+
+    An untimed track counts as zero seconds and as one more untimed track, so it
+    can only make the banded list read shorter, never fine.
+    """
+    if len(banded.ordered_tracks) < len(unbanded.ordered_tracks):
+        return False
+    if target_duration_minutes is not None:
+        if _untimed_count(banded.ordered_tracks) > _untimed_count(unbanded.ordered_tracks):
+            return False
+        if _played_duration(banded.ordered_tracks, played_seconds_per_track) < _played_duration(
+            unbanded.ordered_tracks, played_seconds_per_track
+        ):
+            return False
+    return set_drift(banded.ordered_tracks) < set_drift(unbanded.ordered_tracks)
+
+
+def _untimed_count(tracks: list[TrackRecord]) -> int:
+    return sum(not track.duration for track in tracks)
+
+
+def _recommend_playlist_pass(
+    tracks: list[TrackRecord],
+    strategy_name: StrategyName | str,
+    controls: DJControls | None,
+    weights_override: ScoringWeights | None,
+    strategy_registry: StrategyRegistry | None,
+    spectral_cohesion: float,
+    target_count: int | None,
+    target_duration_minutes: float | None,
+    played_seconds_per_track: float | None,
+    color_anchor_path: str | None,
+    loudness_band: LoudnessBand,
+    arc_strategy: str | None,
+    *,
+    banded: bool,
+) -> tuple[PlaylistRecommendation, bool]:
+    """One generation pass of `recommend_playlist`, with or without the anchored BPM band.
+
+    The flag says whether the band could apply at all: a sized set with an opening.
     """
     strategy = (strategy_registry or default_strategy_registry()).get(str(strategy_name))
     controls = controls or DJControls()
@@ -1252,16 +1339,16 @@ def recommend_playlist(
             optimizer="constraint-validation",
             total_score=0.0,
             replacement_policy=replacement_policy,
-        )
+        ), False
     manual_paths = {track.path for track in manual_prefix}
     remaining_tracks = [track for track in applied.candidate_tracks if track.path not in manual_paths]
-    band_anchor = _band_anchor(manual_prefix, applied) if anchor_bpm_band else None
-    sized = target_count is not None or target_duration_minutes is not None
+    band_anchor = _band_anchor(manual_prefix, applied)
+    band_applies = band_anchor is not None and (target_count is not None or target_duration_minutes is not None)
 
     def within_band(pool: list[TrackRecord]) -> list[TrackRecord]:
         # Applied after each branch's own BPM gate, so that gate still counts and
         # reports the tracks it drops as unplayable.
-        if band_anchor is None or not sized:
+        if not banded or band_anchor is None or not band_applies:
             return pool
         return anchored_band(pool, float(band_anchor.bpm or 0.0), keep_paths=preserved_control_paths(controls))
 
@@ -1442,24 +1529,6 @@ def recommend_playlist(
             f"Genre '{requested_genre.strip()}' left the set short: "
             f"{len(ordered_tracks)} track(s) for a slot that wants about {expected}"
         )
-    if band_anchor is not None and sized and _left_short(ordered_tracks, warnings):
-        unbanded = recommend_playlist(
-            tracks,
-            strategy_name,
-            controls=controls,
-            weights_override=weights_override,
-            strategy_registry=strategy_registry,
-            spectral_cohesion=spectral_cohesion,
-            target_count=target_count,
-            target_duration_minutes=target_duration_minutes,
-            played_seconds_per_track=played_seconds_per_track,
-            color_anchor_path=color_anchor_path,
-            loudness_band=loudness_band,
-            arc_strategy=arc_strategy,
-            anchor_bpm_band=False,
-        )
-        if len(unbanded.ordered_tracks) > len(ordered_tracks):
-            return unbanded
     transition_scores = _score_ordered_tracks(ordered_tracks, scoring_config, cache=_score_cache)
     warnings.extend(_spectral_jump_warnings(ordered_tracks))
 
@@ -1472,7 +1541,7 @@ def recommend_playlist(
         optimizer=optimizer,
         total_score=sum(score.total_score for score in transition_scores),
         replacement_policy=replacement_policy,
-    )
+    ), band_applies
 
 
 def _band_anchor(manual_prefix: list[TrackRecord], applied: AppliedControls) -> TrackRecord | None:
@@ -1484,13 +1553,6 @@ def _band_anchor(manual_prefix: list[TrackRecord], applied: AppliedControls) -> 
     if opening is None or not is_valid_bpm(opening.bpm):
         return None
     return opening
-
-
-def _left_short(ordered_tracks: list[TrackRecord], warnings: list[str]) -> bool:
-    """Whether a sized set came back short of the slot it was asked to fill."""
-    return not ordered_tracks or any(
-        warning.startswith(("Duration shortfall", "Track count shortfall")) for warning in warnings
-    )
 
 
 def _played_duration(tracks: list[TrackRecord], segment: float | None) -> float:

@@ -34,6 +34,31 @@ def drift_percent(lowest: float, highest: float) -> float:
     return (highest - lowest) * 100 / lowest
 
 
+def exceeds_set_drift(drift: float) -> bool:
+    """Whether readiness flags «Rango de BPM» for a list that spans ``drift`` percent."""
+    return drift > MAX_SET_BPM_DRIFT_PERCENT
+
+
+def set_bpm_span(tracks: Sequence[TrackRecord]) -> tuple[float, float] | None:
+    """The slowest and fastest folded tempo of a list, as readiness measures «Rango de BPM».
+
+    Half, double and quarter tempos fold onto the octave nearest the list's median
+    tempo. ``None`` when fewer than two tracks carry a valid tempo.
+    """
+    bpms = [float(track.bpm or 0.0) for track in tracks if is_valid_bpm(track.bpm)]
+    if len(bpms) < 2:
+        return None
+    reference = sorted(bpms)[len(bpms) // 2]
+    folded = [nearest_octave(bpm, reference) for bpm in bpms]
+    return min(folded), max(folded)
+
+
+def set_drift(tracks: Sequence[TrackRecord]) -> float:
+    """The list's «Rango de BPM» spread in percent; ``0.0`` when there is nothing to measure."""
+    span = set_bpm_span(tracks)
+    return 0.0 if span is None else drift_percent(*span)
+
+
 def anchored_band(
     tracks: Sequence[TrackRecord], anchor_bpm: float, keep_paths: AbstractSet[str] = frozenset()
 ) -> list[TrackRecord]:

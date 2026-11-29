@@ -20,7 +20,12 @@ from xfinaudio.library.models import TrackRecord
 from xfinaudio.metadata.tempo import is_valid_bpm
 from xfinaudio.quality.duplicate_tracks import find_duplicate_groups, format_duplicate_detail
 from xfinaudio.quality.recommendation_quality import RecommendationQualityReport
-from xfinaudio.recommendation.bpm_band import MAX_SET_BPM_DRIFT_PERCENT, drift_percent, nearest_octave
+from xfinaudio.recommendation.bpm_band import (
+    MAX_SET_BPM_DRIFT_PERCENT,
+    drift_percent,
+    exceeds_set_drift,
+    set_bpm_span,
+)
 from xfinaudio.recommendation.camelot import score_camelot_transition
 from xfinaudio.recommendation.playlist_service import MAX_ADJACENT_BPM_DIFFERENCE_PERCENT, PlaylistRecommendation
 from xfinaudio.recommendation.scoring import bpm_difference_percent, effective_energy_delta
@@ -306,21 +311,18 @@ def _bpm_continuity_check(recommendation: PlaylistRecommendation) -> DjReadiness
 
 def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck:
     """Flag a set whose slowest and fastest tempos sit far apart, even when every step is small."""
-    bpms = [float(track.bpm or 0.0) for track in recommendation.ordered_tracks if is_valid_bpm(track.bpm)]
-    if len(bpms) < 2:
+    measured = set_bpm_span(recommendation.ordered_tracks)
+    if measured is None:
         return DjReadinessCheck(
             label=BPM_DRIFT_LABEL, status="ready", detail="Rango de BPM no disponible: hacen falta 2 tempos válidos"
         )
-    # Half, double and quarter tempos fold onto the octave nearest the set's median tempo.
-    reference = sorted(bpms)[len(bpms) // 2]
-    folded = [nearest_octave(bpm, reference) for bpm in bpms]
-    lowest, highest = min(folded), max(folded)
+    lowest, highest = measured
     drift = drift_percent(lowest, highest)
     span = (
         f"{_above_threshold_text(drift, MAX_SET_BPM_DRIFT_PERCENT)} % a lo largo del set "
-        f"({_bpm_range_text(lowest, highest, drift > MAX_SET_BPM_DRIFT_PERCENT)})"
+        f"({_bpm_range_text(lowest, highest, exceeds_set_drift(drift))})"
     )
-    if drift > MAX_SET_BPM_DRIFT_PERCENT:
+    if exceeds_set_drift(drift):
         return DjReadinessCheck(
             label=BPM_DRIFT_LABEL,
             status="needs_review",

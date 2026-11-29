@@ -19,7 +19,7 @@ BAND_OPENING = "/band/opening.flac"
 CLASH_OPENING = "/clash/opening.flac"
 
 
-def _track(path: str, energy: int, bpm: float, key: str = "8A") -> TrackRecord:
+def _track(path: str, energy: int, bpm: float, key: str = "8A", duration: float | None = 300.0) -> TrackRecord:
     name = path.rsplit("/", 1)[-1].removesuffix(".flac")
     return TrackRecord(
         path=path,
@@ -30,16 +30,25 @@ def _track(path: str, energy: int, bpm: float, key: str = "8A") -> TrackRecord:
         energy_level=energy,
         genre="Pop",
         tags=["pop"],
-        duration=300.0,
+        duration=duration,
         metadata_status="complete",
     )
 
 
-def band_library(*, near_count: int = 16) -> list[TrackRecord]:
+def band_library(*, near_count: int = 16, unknown_duration_near: int | None = None) -> list[TrackRecord]:
+    """``unknown_duration_near`` names one near track, by index, that has no duration."""
     opening = _track(BAND_OPENING, 6, 120.0)
     bridge = [_track(f"/band/bridge-{k:02d}.flac", min(9, 6 + k // 3), round(120 * 1.025**k, 2)) for k in range(1, 10)]
     fast = [_track(f"/band/fast-{k:02d}.flac", 9, 150.0 + k * 0.5) for k in range(6)]
-    near = [_track(f"/band/near-{k:02d}.flac", 6 + k % 2, 118.0 + (k % 7)) for k in range(near_count)]
+    near = [
+        _track(
+            f"/band/near-{k:02d}.flac",
+            6 + k % 2,
+            118.0 + (k % 7),
+            duration=None if k == unknown_duration_near else 300.0,
+        )
+        for k in range(near_count)
+    ]
     return [opening, *bridge, *fast, *near]
 
 

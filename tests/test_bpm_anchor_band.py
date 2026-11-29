@@ -31,13 +31,14 @@ def _drift(tracks: list[TrackRecord]) -> float:
     return (max(folded) - min(folded)) * 100 / min(folded)
 
 
-def _anchored(library: list[TrackRecord], count: int):
+def _anchored(library: list[TrackRecord], count: int | None = None, **kwargs):
+    kwargs.setdefault("arc_strategy", "peak_time")
     return recommend_playlist(
         library,
         "harmonic_journey",
         controls=DJControls(start_path=BAND_OPENING, manual_order_paths=[BAND_OPENING]),
-        arc_strategy="peak_time",
         target_count=count,
+        **kwargs,
     )
 
 
@@ -47,6 +48,41 @@ def test_opening_at_120_keeps_the_list_inside_the_band() -> None:
     assert len(result.ordered_tracks) == 20
     assert result.ordered_tracks[0].path == BAND_OPENING
     assert _drift(result.ordered_tracks) <= MAX_SET_BPM_DRIFT_PERCENT, [t.bpm for t in result.ordered_tracks]
+
+
+def test_a_list_readiness_accepts_is_byte_identical_to_the_unbanded_one() -> None:
+    # Unbanded, these sixteen tracks span 12.25 %: readiness accepts them, so the
+    # band, which folds onto the opening instead of the median, must not reshape them.
+    unbanded = _anchored(band_library(), 16, arc_strategy=None, anchor_bpm_band=False)
+    assert _drift(unbanded.ordered_tracks) <= MAX_SET_BPM_DRIFT_PERCENT
+
+    result = _anchored(band_library(), 16, arc_strategy=None)
+
+    assert result.model_dump_json() == unbanded.model_dump_json()
+
+
+def test_a_drifting_list_gets_the_banded_version_when_it_is_not_shorter() -> None:
+    unbanded = _anchored(band_library(), 20, anchor_bpm_band=False)
+    assert _drift(unbanded.ordered_tracks) > MAX_SET_BPM_DRIFT_PERCENT
+
+    result = _anchored(band_library(), 20)
+
+    assert len(result.ordered_tracks) == len(unbanded.ordered_tracks)
+    assert _drift(result.ordered_tracks) < _drift(unbanded.ordered_tracks)
+
+
+def test_an_unknown_duration_never_wins_the_comparison() -> None:
+    # The unbanded list skips near-00; the banded one plays it, so its forty
+    # minutes rest on a track nobody can time. The unbanded list wins.
+    library = band_library(unknown_duration_near=0)
+    slot = {"target_duration_minutes": 40, "played_seconds_per_track": 120}
+    unbanded = _anchored(library, anchor_bpm_band=False, **slot)
+    assert all(track.duration is not None for track in unbanded.ordered_tracks)
+    assert _drift(unbanded.ordered_tracks) > MAX_SET_BPM_DRIFT_PERCENT
+
+    result = _anchored(library, **slot)
+
+    assert result.model_dump_json() == unbanded.model_dump_json()
 
 
 def test_small_band_pool_falls_back_and_keeps_the_full_length() -> None:
