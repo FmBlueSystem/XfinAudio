@@ -120,6 +120,38 @@ test('S9: a fresh form without a remembered name shows no reset note', async () 
   const f = await fixture();
   try { assert.equal(f.get('prep-name-remembered').hidden, true); } finally { f.restore(); }
 });
+test('S8/S9: the decade buttons and «Borrar» are disabled and inert while a generation runs', async () => {
+  let finish; const f = await fixture({ settings: prepSettings({}, { startTrackId: tracks[0].id, name: '90s' }), generatePrep: () => new Promise((resolve) => { finish = resolve; }) });
+  try {
+    const decade = () => f.button('prep-era-actions', 'Usar 1980–1989');
+    assert.equal(decade().disabled, false, 'idle and connected: available');
+    assert.equal(f.get('prep-name-clear').disabled, false);
+    await f.submit();
+    assert.equal(decade().disabled, true);
+    assert.equal(f.get('prep-name-clear').disabled, true);
+    decade().dispatchEvent(new Event('click'));
+    f.get('prep-name-clear').dispatchEvent(new Event('click'));
+    assert.equal(f.get('prep-year-min').value, '', 'a busy decade click changes nothing');
+    assert.equal(f.get('prep-year-max').value, '');
+    assert.equal(f.get('prep-name').value, '90s', 'a busy «Borrar» changes nothing');
+    finish(review()); await settle();
+    assert.equal(f.get('prep-name-clear').disabled, false, 'available again once idle');
+  } finally { f.restore(); }
+});
+test('S7: choosing another opening track requests its genre catalog without touching the genre field', async () => {
+  const requests = [];
+  const f = await fixture({ settings: prepSettings({ genreFocus: 'Funk' }, { startTrackId: tracks[0].id }), prepGenres: async (input) => { requests.push(input); return catalog; } });
+  try {
+    const before = requests.length;
+    f.get('prep-start-search').value = 'Other'; f.get('prep-start-search').dispatchEvent(new Event('input'));
+    const option = f.get('prep-start-results').children.find((node) => /Other/.test(text(node)));
+    assert.ok(option, 'the other track is listed');
+    option.dispatchEvent(new Event('click')); await settle();
+    assert.equal(f.get('prep-start').value, tracks[2].id);
+    assert.ok(requests.slice(before).some((input) => input.startTrackId === tracks[2].id), 'the new opening track catalog is requested');
+    assert.equal(f.get('prep-genre-fit').hidden, false, 'the compatibility line is filled for the new track');
+  } finally { f.restore(); }
+});
 test('S10: generating shows a progress line with the engine step, and clears it when done', async () => {
   let finish; const f = await fixture({ generatePrep: () => new Promise((resolve) => { finish = resolve; }) });
   try {

@@ -138,7 +138,8 @@ let prepProgress: { started: number; stage: OperationStage | null; timer: Return
 // The opening track is chosen with a searchable combobox. The picker keeps the selected
 // opaque id in #prep-start, so PrepFields, its validations and startTrackId are unchanged.
 const trackSearch = createTrackSearchView({
-  changed: () => { prepFormEdited = true; renderPrepSummaries(); element('prep-validation').hidden = true; syncAiContext(); },
+  // A new opening track also asks the genre picker for its catalog (S7 compatibility line).
+  changed: () => { prepFormEdited = true; renderPrepSummaries(); renderPrepSettings(); element('prep-validation').hidden = true; syncAiContext(); },
 });
 // Closing, required and excluded tracks are chosen with the same searchable picker as the
 // opening track. Each picker writes only into its existing select, so the generate request,
@@ -537,7 +538,10 @@ function renderPrepGuidance(): void {
   element('prep-era-question').textContent = prompt?.question ?? '';
   element('prep-era-actions').replaceChildren(...(prompt?.choices ?? []).map((choice) => {
     const button = make('button', choice.label, 'button subtle'); button.type = 'button';
+    // Like every form control, the answer waits while an operation runs or the core is gone.
+    button.dataset.mutation = ''; button.disabled = gate.busy || !coreAvailable;
     button.addEventListener('click', () => {
+      if (gate.busy || !coreAvailable) return;
       // Only this answer changes the period: the opening track never changes it on its own.
       eraAnsweredFor = opening?.id ?? '';
       element<HTMLInputElement>('prep-year-min').value = choice.yearMin;
@@ -999,6 +1003,7 @@ function syncControls(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-mutation]').forEach((button) => { button.disabled = gate.busy || !coreAvailable; });
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-prep-control]').forEach((control) => { control.disabled = gate.busy || !coreAvailable; });
   element<HTMLSelectElement>('prep-strategy').disabled = gate.busy || !coreAvailable || !catalogLoaded;
+  element<HTMLButtonElement>('prep-name-clear').disabled = gate.busy || !coreAvailable;
   element<HTMLButtonElement>('export-library-worklist').disabled=gate.busy||!coreAvailable||!libraryWorklist||libraryStatus?.changeState==='changed';
   // Tracks the pool will skip are named before generating; two complete tracks are the hard floor.
   element<HTMLButtonElement>('generate-prep').disabled = gate.busy || !coreAvailable || !renderLeftOutNotice(library).canGenerate;
@@ -1731,6 +1736,7 @@ for (const id of ['name','count','strategy','minutes','role','genre','end','year
 element('metadata-filter').addEventListener('change', renderLibrary);
 element('prep-strategy').addEventListener('change', renderStrategyHint);
 element('prep-name-clear').addEventListener('click', () => {
+  if (gate.busy || !coreAvailable) return;
   rememberedName = '';
   element<HTMLInputElement>('prep-name').value = '';
   element('prep-name').dispatchEvent(new Event('input'));
