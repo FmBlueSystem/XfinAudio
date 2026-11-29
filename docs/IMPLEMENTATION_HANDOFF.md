@@ -174,7 +174,7 @@ Future, explicit:
 Out of product:
 
 - DSP;
-- key detection;
+- key detection, except the advisory key cross-check (essentia) that only warns and never replaces the Mixed In Key key (`docs/key-doubt-warning.md`);
 - BPM/beat tracking;
 - downbeat tracking;
 - cue point detection;

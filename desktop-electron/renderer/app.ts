@@ -50,7 +50,8 @@ import { SeratoQuickExportController, createSeratoQuickExportView, quickExportAv
 import { errorCode,userErrorMessage } from './errors.js';
 import { SavedPlaylistEditor } from './editor.js';
 import { createEditorView } from './editor-view.js';
-import { buildPrepInput, canSaveAsNew, canSaveReview, filterTracks, formatDuration, formatAudioFormat, formatBitrate, hasPrepMetadata, isCoreFailure, isCoreRestored, normalizePrepName, OperationGate } from './model.js';
+import { keyDoubtMarker } from './key-doubt-view.js';
+import { bpmText, buildPrepInput, canSaveAsNew, canSaveReview, filterTracks, formatDuration, formatAudioFormat, formatBitrate, hasPrepMetadata, isCoreFailure, isCoreRestored, normalizePrepName, OperationGate } from './model.js';
 import type { LibraryResult, MetadataFilter, PlaylistSummary, PrepFields, PrepStrategy, PrepVariant, PrepVariantSummary, Readiness, ReviewResult, Route as ExistingRoute, Track, XfinApi } from './model.js';
 import { renderMetadataPanel } from './metadata.js';
 import type { MetadataReport } from './metadata.js';
@@ -1039,9 +1040,11 @@ function renderTable(target: string, tracks: Track[], transitions: number[] | nu
     name.append(make('strong', track.title || 'Sin título'));
     if(isLibrary)row.append(name,make('td',track.artist||'No disponible'),make('td',track.genre||'No disponible'));
     else {name.append(make('span',track.artist||'Artista desconocido'));row.append(name);}
-    row.append(make('td', track.bpm === null ? '—' : String(track.bpm), 'numeric'));
+    row.append(make('td', bpmText(track), 'numeric'));
     const key = make('td');
     key.append(make('span', track.key || '—', track.key ? 'key-pill' : 'muted'));
+    const doubt = keyDoubtMarker(track);
+    if (doubt) key.append(doubt);
     row.append(key);
     const energy = make('td');
     energy.append(make('span', track.energy === null ? '—' : String(track.energy), 'energy-value'));

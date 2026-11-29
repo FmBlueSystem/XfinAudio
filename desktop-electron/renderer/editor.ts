@@ -70,6 +70,12 @@ function publicTrack(value: unknown): EditorTrack {
     duration: optionalNumber(raw.duration),
     missing: typeof raw.missing === 'boolean' ? raw.missing : reject(),
   };
+  if (Object.hasOwn(raw, 'bpmVariable')) track.bpmVariable = typeof raw.bpmVariable === 'boolean' ? raw.bpmVariable : reject();
+  if (Object.hasOwn(raw, 'keyDoubtful')) track.keyDoubtful = typeof raw.keyDoubtful === 'boolean' ? raw.keyDoubtful : reject();
+  if (Object.hasOwn(raw, 'keyEstimate')) {
+    const estimate = raw.keyEstimate === null ? null : recordOf(raw.keyEstimate);
+    track.keyEstimate = estimate === null ? null : { edma: text(estimate.edma, 3), bgate: text(estimate.bgate, 3) };
+  }
   if (Object.hasOwn(raw, 'genre')) track.genre = text(raw.genre, 500);
   if (Object.hasOwn(raw, 'status')) track.status = text(raw.status, 200);
   if (Object.hasOwn(raw, 'audioFormat')) track.audioFormat = raw.audioFormat === null ? null : text(raw.audioFormat, 100);

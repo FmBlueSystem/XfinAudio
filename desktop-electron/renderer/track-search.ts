@@ -1,4 +1,4 @@
-import { matchesSearch } from './model.js';
+import { keyDoubtMark, matchesSearch, VARIABLE_BPM_LABEL } from './model.js';
 import type { Track } from './model.js';
 
 export const TRACK_SEARCH_LIMIT = 10;
@@ -21,9 +21,14 @@ export function trackChoiceTitle(track: Track): string { return track.title || '
 export function trackChoiceArtist(track: Track): string { return track.artist || 'Artista desconocido'; }
 export function trackChoiceBpm(track: Track): string {
   const bpm = track.bpm;
-  return typeof bpm === 'number' && Number.isFinite(bpm) && bpm > 0 ? `${Math.round(bpm)} BPM` : 'Sin BPM';
+  const text = typeof bpm === 'number' && Number.isFinite(bpm) && bpm > 0 ? `${Math.round(bpm)} BPM` : 'Sin BPM';
+  return track.bpmVariable === true ? `${text} · ${VARIABLE_BPM_LABEL}` : text;
 }
-export function trackChoiceKey(track: Track): string { return track.key?.trim() ? track.key.trim() : 'Sin tonalidad'; }
+export function trackChoiceKey(track: Track): string {
+  const key = track.key?.trim() ? track.key.trim() : 'Sin tonalidad';
+  const mark = keyDoubtMark(track);
+  return mark ? `${key} ${mark}` : key;
+}
 export function trackChoiceLabel(track: Track): string { return `${trackChoiceTitle(track)} · ${trackChoiceArtist(track)}`; }
 export function trackChoiceMeta(track: Track): string { return `${trackChoiceBpm(track)} · ${trackChoiceKey(track)}`; }
 export function unavailableTrackLabel(id: string): string { return `No disponible: ${id.slice(0, 8)}`; }

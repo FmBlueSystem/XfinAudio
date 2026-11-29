@@ -15,14 +15,18 @@ from xfinaudio.recommendation.camelot import BoostRule
 from xfinaudio.recommendation.energy_arc import arc_targets
 from xfinaudio.recommendation.scoring import (
     DEFAULT_SCORING_CONFIG,
+    VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT,
     ScoringWeights,
     TransitionScore,
     TransitionScoringConfig,
-    bpm_difference_percent,
+    bpm_gate_difference_percent,
     score_transition,
 )
 from xfinaudio.recommendation.scoring import (
     DEFAULT_WEIGHTS as DEFAULT_WEIGHTS,
+)
+from xfinaudio.recommendation.scoring import (
+    bpm_difference_percent as bpm_difference_percent,  # kept on the module surface
 )
 
 # How much the shape of the set weighs against the quality of each transition.
@@ -438,10 +442,19 @@ def _empty_subset_result(optimizer: str, warning: str) -> SequenceRecommendation
 def _edge_is_playable(left: TrackRecord, right: TrackRecord, ceiling: float) -> bool:
     if left.bpm is None or right.bpm is None or not left.bpm or not right.bpm:
         return True
-    return bpm_difference_percent(left.bpm, right.bpm) <= ceiling
+    return bpm_gate_difference_percent(left, right) <= ceiling
 
 
 def _lazy_bpm_neighbors(tracks: list[TrackRecord], ceiling: float):
+    # Variable-tempo tracks reach further (bpm_gate_difference_percent). Their
+    # sources use wider windows, and they are always offered as candidates and
+    # then checked by the exact comparator, so a fixed track also finds them.
+    # With no variable track every set below is empty and nothing changes.
+    variable = frozenset(
+        index for index, track in enumerate(tracks) if track.tempo_variable and track.bpm is not None and track.bpm > 0
+    )
+    wide_ceiling = ceiling + VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT
+    wide_margin = wide_ceiling / max(1.0, 100.0 - wide_ceiling)
     measurable = sorted(
         ((track.bpm or 0.0, index) for index, track in enumerate(tracks) if track.bpm is not None and track.bpm > 0),
         key=lambda item: (item[0], tracks[item[1]].path),
@@ -450,8 +463,9 @@ def _lazy_bpm_neighbors(tracks: list[TrackRecord], ceiling: float):
     unknown = frozenset(index for index, track in enumerate(tracks) if track.bpm is None or not track.bpm)
     margin = ceiling / max(1.0, 100.0 - ceiling)
 
-    def bpm_windows(bpm: float) -> tuple[tuple[float, float], ...]:
-        return tuple((center * (1.0 - margin), center * (1.0 + margin)) for center in (bpm, bpm / 2.0, bpm * 2.0))
+    def bpm_windows(bpm: float, *, wide: bool = False) -> tuple[tuple[float, float], ...]:
+        span = wide_margin if wide else margin
+        return tuple((center * (1.0 - span), center * (1.0 + span)) for center in (bpm, bpm / 2.0, bpm * 2.0))
 
     @lru_cache(maxsize=512)
     def neighbors(index: int) -> Collection[int]:
@@ -461,8 +475,8 @@ def _lazy_bpm_neighbors(tracks: list[TrackRecord], ceiling: float):
             # represents that universal adjacency without retaining N indexes.
             return range(len(tracks))
         else:
-            found = set(unknown)
-            for low, high in bpm_windows(bpm):
+            found = set(unknown) | variable
+            for low, high in bpm_windows(bpm, wide=index in variable):
                 for position in range(bisect_left(bpms, low), bisect_right(bpms, high)):
                     found.add(measurable[position][1])
             candidates = found
@@ -481,7 +495,7 @@ def _lazy_bpm_neighbors(tracks: list[TrackRecord], ceiling: float):
             interval
             for index in frontier
             if (bpm := tracks[index].bpm) is not None and bpm > 0
-            for interval in bpm_windows(bpm)
+            for interval in bpm_windows(bpm, wide=index in variable)
         )
         merged: list[tuple[float, float]] = []
         for low, high in intervals:
@@ -490,7 +504,8 @@ def _lazy_bpm_neighbors(tracks: list[TrackRecord], ceiling: float):
             else:
                 merged.append((low, high))
 
-        possible = set(unknown)
+        possible = set(unknown) | variable
+        frontier_variable = frontier & variable
         for low, high in merged:
             possible.update(
                 measurable[position][1] for position in range(bisect_left(bpms, low), bisect_right(bpms, high))
@@ -505,6 +520,9 @@ def _lazy_bpm_neighbors(tracks: list[TrackRecord], ceiling: float):
             bpm = tracks[candidate].bpm
             if bpm is None or not bpm:
                 return True
+            if candidate in variable or frontier_variable:
+                # Allowance edges escape the narrow windows: check every source exactly.
+                return any(_edge_is_playable(tracks[source], tracks[candidate], ceiling) for source in frontier)
             for low, high in bpm_windows(bpm):
                 for position in range(bisect_left(frontier_bpms, low), bisect_right(frontier_bpms, high)):
                     source = frontier_measurable[position][1]
@@ -863,7 +881,7 @@ def _pair_score(
         return score
     # Fold 2:1 pairs and use the lower BPM as the symmetric denominator,
     # matching the transition scorer's continuity calculation.
-    if bpm_difference_percent(left.bpm, right.bpm) > max_bpm_difference_percent:
+    if bpm_gate_difference_percent(left, right) > max_bpm_difference_percent:
         return score + UNPLAYABLE_TRANSITION_PENALTY
     return score
 

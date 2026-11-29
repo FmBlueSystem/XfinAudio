@@ -97,7 +97,7 @@ const serato=new SeratoHost({
 const loudness=new LoudnessHost({
   request:run,
   confirm:async summary=>{
-    const detail=[`${summary.trackCount} pistas seleccionadas`,...summary.folders,`Copias de seguridad: ${summary.backupDirectory}`,`Espacio estimado para copias: ${Math.ceil(summary.backupBytes/1024/1024)} MiB`,'El análisis escribirá automáticamente etiquetas de sonoridad y reemplazará los comentarios existentes. No cambia las muestras de audio.'].join('\n\n');
+    const detail=[`${summary.trackCount} pistas seleccionadas`,...summary.folders,`Copias de seguridad: ${summary.backupDirectory}`,`Espacio estimado para copias: ${Math.ceil(summary.backupBytes/1024/1024)} MiB`,'El análisis escribirá automáticamente la sonoridad en su propia etiqueta. No cambia comentarios, descripciones ni las muestras de audio.'].join('\n\n');
     const result=await dialog.showMessageBox(window!,{type:'warning',title:'Confirmar sonoridad y escritura',message:'¿Analizar y actualizar las pistas seleccionadas?',detail,buttons:['Cancelar','Analizar y actualizar etiquetas'],defaultId:0,cancelId:0,noLink:true});
     return result.response===1;
   },

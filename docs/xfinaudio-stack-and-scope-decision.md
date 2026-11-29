@@ -278,7 +278,7 @@ DSP → C++ → mezcla → render → beatmatching → análisis de waveform
 | Same-energy strategy | Scope docs | NOW | Product playlist strategy | Stage 4/spec scenario |
 | Same-vibe strategy | Scope docs | NOW if tags reliable | Product playlist strategy | Stage 4/spec scenario |
 | Tonnetz / TPS tonal distance | Prior research/review | LATER | No DSP, but advanced harmonic model | Future SDD change |
-| Key detection | Prior research | OUT | Provided by Mixed In Key | Explicit non-goal |
+| Key detection | Prior research | OUT, one exception | Provided by Mixed In Key; the advisory key cross-check (essentia, 2026-11-28) only warns and never replaces, overrides, or writes the Mixed In Key key ([key-doubt-warning.md](key-doubt-warning.md)) | Explicit non-goal apart from that warning |
 | BPM/beat tracking | Prior research | OUT | BPM provided by Mixed In Key; beat tracking not needed | Explicit non-goal |
 | Downbeat tracking | Prior research | OUT | No mixing/phrase alignment product scope | Explicit non-goal |
 | Cue point detection | Prior research | OUT | No mixing product scope | Explicit non-goal |

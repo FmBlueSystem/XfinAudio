@@ -24,7 +24,7 @@ export class ProfilesHost {
 export function profileProgress(value:unknown):{phase:'profiles';stage:string;processedCount:number;totalCount:number;readyCount:number;failedCount:number;estimatedRemainingSeconds:number|null}|null{
   if(!value||typeof value!=='object')return null;
   const data=value as Record<string,unknown>;
-  if(data.phase!=='profiles'||!['spectral','danceability','edge'].includes(String(data.stage)))return null;
+  if(data.phase!=='profiles'||!['spectral','danceability','edge','key'].includes(String(data.stage)))return null;
   for(const key of ['processedCount','totalCount','readyCount','failedCount'])if(!Number.isSafeInteger(data[key])||Number(data[key])<0||Number(data[key])>100000)return null;
   if(Number(data.processedCount)>Number(data.totalCount)||Number(data.readyCount)+Number(data.failedCount)!==Number(data.processedCount))return null;
   // The measured estimate is optional: absent or null means the core has measured nothing yet.

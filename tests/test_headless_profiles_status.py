@@ -106,6 +106,7 @@ def _record(path: Path, duration: float | None = None) -> SimpleNamespace:
         spectral_profile=None,
         danceability_profile=None,
         edge_spectral_profile=None,
+        key_estimate=None,
     )
 
 
@@ -181,6 +182,7 @@ def test_short_tracks_are_not_applicable_for_edges_and_never_queued(
     records = [_record(short, duration=40.0), _record(long, duration=300.0)]
     records[0].spectral_profile = stored
     records[0].danceability_profile = stored
+    records[0].key_estimate = stored
     backend = _Backend(records, root)
     completion = _completion(backend)
 

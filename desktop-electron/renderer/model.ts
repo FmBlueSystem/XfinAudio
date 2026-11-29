@@ -9,7 +9,13 @@ export interface Track {
   title: string;
   artist: string;
   bpm: number | null;
+  /** Serato's beatgrid has several tempo markers: the BPM is not one exact number. */
+  bpmVariable?: boolean;
   key: string | null;
+  /** The stored Mixed In Key key equals neither essentia estimate (core: audio/key_estimate.py). */
+  keyDoubtful?: boolean;
+  /** essentia's second-opinion keys; null when the track was not analysed yet. */
+  keyEstimate?: { edma: string; bgate: string } | null;
   energy: number | null;
   duration: number | null;
   genre?: string;
@@ -118,6 +124,33 @@ export function canSaveAsNew(review: ReviewResult | null): boolean {
   return saveableReview(review);
 }
 
+/** Plain-Spanish flag shown next to the BPM of a variable-tempo track. */
+export const VARIABLE_BPM_LABEL = 'BPM variable';
+/** BPM cell text: the stored value, plus «BPM variable» when the tempo changes inside the track. */
+export function bpmText(track: Pick<Track, 'bpm' | 'bpmVariable'>): string {
+  const value = track.bpm === null ? '—' : String(track.bpm);
+  return track.bpmVariable === true ? `${value} · ${VARIABLE_BPM_LABEL}` : value;
+}
+/** «Tonalidad dudosa: otro detector dice 9A» (edma, plus bgate when it differs); empty when the key is not doubtful. */
+export function keyDoubtText(track: Pick<Track, 'keyDoubtful' | 'keyEstimate'>): string {
+  const estimate = track.keyEstimate;
+  if (track.keyDoubtful !== true || !estimate) return '';
+  return estimate.edma === estimate.bgate
+    ? `Tonalidad dudosa: otro detector dice ${estimate.edma}`
+    : `Tonalidad dudosa: otros detectores dicen ${estimate.edma} y ${estimate.bgate}`;
+}
+/** Short visible doubt mark, «⚠ 9A?» or «⚠ 9A/10B?» when the two profiles differ; empty when the key is not doubtful. */
+export function keyDoubtMark(track: Pick<Track, 'keyDoubtful' | 'keyEstimate'>): string {
+  const estimate = track.keyEstimate;
+  if (track.keyDoubtful !== true || !estimate) return '';
+  return estimate.edma === estimate.bgate ? `⚠ ${estimate.edma}?` : `⚠ ${estimate.edma}/${estimate.bgate}?`;
+}
+/** Key text: the stored key, plus the short doubt mark when the other detector disagrees. */
+export function keyText(track: Pick<Track, 'key' | 'keyDoubtful' | 'keyEstimate'>): string {
+  const mark = keyDoubtMark(track);
+  const value = track.key || '—';
+  return mark ? `${value} ${mark}` : value;
+}
 export function hasPrepMetadata(track: Track): boolean {
   return Number.isFinite(track.bpm) && (track.bpm ?? 0) > 0 && Boolean(track.key)
     && Number.isFinite(track.energy);

@@ -38,6 +38,8 @@ def test_readme_describes_project_scope_workflow_and_release_caveats() -> None:
         "does not mutate audio files",
         "does not mutate live Serato database V2 files",
         "explicit safe export/backup/validation flow",
+        "It does not perform BPM detection, beat tracking, or cue/phrase detection",
+        "advisory key cross-check",
         "Release gates",
         "docs/repository-publication-checklist.md",
         "[docs/harmonic-mixing.md](docs/harmonic-mixing.md)",
@@ -78,6 +80,9 @@ def test_contributing_sets_dev_workflow_tdd_and_safety_boundaries() -> None:
         "No audio mutation",
         "No live Serato database V2 mutation",
         "app-owned database, settings, and export files",
+        "BPM detection, beat tracking, or cue/phrase detection",
+        "advisory key cross-check (essentia)",
+        "never replaces, overrides, or writes the Mixed In Key key",
         "Issues",
         "Pull requests",
         "docs/repository-publication-checklist.md",
@@ -86,19 +91,50 @@ def test_contributing_sets_dev_workflow_tdd_and_safety_boundaries() -> None:
         assert fragment in text
 
 
-def test_loudness_disclosure_matches_default_enabled_comment_replacement() -> None:
-    for path in (AGENTS, CONTRIBUTING, README, SECURITY):
+def test_loudness_disclosure_says_comments_are_never_changed() -> None:
+    for path in (AGENTS, CONTRIBUTING, SECURITY):
         text = read(path)
         assert "enabled by default" in text
         assert "both analysis and automatic tag writing" in text
-        assert "replaces existing comments" in text
+        assert "never changes comment or description fields" in text, path.name
         assert "explicit tag-write setting" not in text
+        for stale in (
+            "replaces existing comments",
+            "removes all COMM frames",
+            "not restore replaced comments",
+        ):
+            assert stale not in text, (path.name, stale)
+
+
+def test_readme_loudness_disclosure_says_comments_are_never_changed() -> None:
     readme = read(README)
+    assert "enabled by default" in readme
+    assert "both analysis and automatic tag writing" in readme
+    assert "explicit tag-write setting" not in readme
+    assert "never changes comment or description fields" in readme
+    assert "FLAC COMMENT/DESCRIPTION, ID3 COMM frames, MP4 ©cmt/desc — are never written" in readme
+    assert "`TXXX:XFINAUDIO_LOUDNESS`" in readme
+    assert "`----:com.bluesystemio.xfinaudio:XFINAUDIO_LOUDNESS`" in readme
     assert "activado por defecto" in readme
     assert "análisis y la escritura automática" in readme
-    assert "reemplaza los comentarios existentes" in readme
-    assert "all ID3 COMM frames" in readme
-    assert "does not restore replaced comments" in readme
+    assert "sin cambiar nunca los campos de comentario o descripción" in readme
+    for stale in (
+        "replaces existing comments",
+        "reemplaza los comentarios existentes",
+        "reemplazo de comentarios",
+        "removes all ID3 COMM frames",
+        "does not restore replaced comments",
+    ):
+        assert stale not in readme
+
+
+def test_loudness_docs_drop_old_comment_writing_wording() -> None:
+    readme = " ".join(read(README).split())
+    qa_loudness = " ".join(read(PROJECT_ROOT / "desktop-electron" / "QA_LOUDNESS_V7.md").split())
+    assert "loudness comment/tags" not in readme
+    assert "refreshing its loudness suffix" not in qa_loudness
+    assert "original format tags/comment policy" not in qa_loudness
+    assert "never written" in qa_loudness
 
 
 def test_readme_describes_current_optional_ai_without_release_overclaims() -> None:

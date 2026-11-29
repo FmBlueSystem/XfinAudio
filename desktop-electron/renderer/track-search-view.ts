@@ -2,6 +2,7 @@ import {
   clearedTrackMessage, nextActiveIndex, searchResultMessage, searchTracks, selectedTrackMessage,
   trackChoiceArtist, trackChoiceLabel, trackChoiceMeta, trackChoiceTitle, unavailableTrackLabel,
 } from './track-search.js';
+import { describeKeyDoubt } from './key-doubt-view.js';
 import type { Track } from './model.js';
 
 export interface TrackSearchHost { changed(): void; }
@@ -51,11 +52,12 @@ export function createTrackSearchView(host: TrackSearchHost): TrackSearchView {
     clear.hidden = !id;
     if (!id) {
       selection.setAttribute('data-state', 'empty');
-      chosenLabel.textContent = 'Sin preferencia'; chosenMeta.textContent = '';
+      chosenLabel.textContent = 'Sin preferencia'; chosenMeta.textContent = ''; chosenMeta.removeAttribute('title');
     } else {
       selection.setAttribute('data-state', track ? 'chosen' : 'unavailable');
       chosenLabel.textContent = track ? trackChoiceLabel(track) : unavailableTrackLabel(id);
       chosenMeta.textContent = track ? trackChoiceMeta(track) : 'Ya no está en la biblioteca.';
+      if (track) describeKeyDoubt(chosenMeta, track); else chosenMeta.removeAttribute('title');
     }
     if (announcement) announce(announcement);
   };
@@ -74,7 +76,8 @@ export function createTrackSearchView(host: TrackSearchHost): TrackSearchView {
       const item = make('li', '', 'track-result');
       item.id = `prep-start-option-${index}`;
       item.setAttribute('role', 'option');
-      item.append(make('span', trackChoiceTitle(track), 'track-result-title'), make('span', trackChoiceArtist(track), 'track-result-artist'), make('span', trackChoiceMeta(track), 'track-result-meta'));
+      const meta = make('span', trackChoiceMeta(track), 'track-result-meta'); describeKeyDoubt(meta, track);
+      item.append(make('span', trackChoiceTitle(track), 'track-result-title'), make('span', trackChoiceArtist(track), 'track-result-artist'), meta);
       item.addEventListener('click', () => choose(track.id));
       return item;
     });

@@ -94,7 +94,8 @@ collections to local search without a provider call.
   preview, explicit export, backups and validation. No AI writes export files
 
 The owner's existing loudness policy is unchanged: its enabled setting can write
-loudness tags automatically and replace comments. These AI workflows do not add
+its own loudness tag automatically; it never changes comment fields. These AI
+workflows do not add
 another audio-write path or disable that separately documented behavior.
 
 ## Ejemplos para revisar
@@ -148,7 +149,8 @@ bajada. Una puntuación local no es una probabilidad.
 La exportación directa a Serato mantiene vista previa, confirmación, copias,
 validación y recuperación; ningún comentario IA escribe crates o modifica la base
 Serato V2 activa. El comportamiento de loudness es independiente: su opción,
-activada por defecto, puede escribir tags y reemplazar comentarios automáticamente.
+activada por defecto, puede escribir automáticamente su propia etiqueta de volumen;
+nunca cambia los comentarios.
 
 Ante errores, usa **Configurar IA**, continúa localmente o reintenta explícitamente.
 Cancelar evita aplicar respuestas tardías; no borra lo ya recibido por el proveedor.

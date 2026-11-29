@@ -100,7 +100,8 @@ The automated smoke script does not create, read, render, mix, mutate, or analyz
 
 - No C++ work.
 - No DSP, audio rendering, mixing, time-stretching, pitch-shifting, or waveform analysis.
-- No key detection, BPM detection, beat tracking, downbeat tracking, or cue/phrase detection.
+- No BPM detection, beat tracking, downbeat tracking, or cue/phrase detection.
+- No key detection beyond the advisory key cross-check (essentia), which never replaces, overrides, or writes the Mixed In Key key ([key-doubt-warning.md](key-doubt-warning.md)).
 - No Serato database V2 mutation.
 - No automatic writes to live Serato libraries.
 

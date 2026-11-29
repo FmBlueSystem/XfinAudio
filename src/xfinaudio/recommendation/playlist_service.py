@@ -24,6 +24,7 @@ from xfinaudio.recommendation.scoring import (
     TransitionScore,
     TransitionScoringConfig,
     bpm_difference_percent,
+    bpm_gate_difference_percent,
     score_transition,
 )
 from xfinaudio.recommendation.strategies import (
@@ -827,7 +828,7 @@ def _beats_neighbours(candidate: TrackRecord, neighbours: tuple[TrackRecord | No
     for neighbour in neighbours:
         if neighbour is None or neighbour.bpm is None or candidate.bpm is None:
             continue
-        if bpm_difference_percent(neighbour.bpm, candidate.bpm) > MAX_ADJACENT_BPM_DIFFERENCE_PERCENT:
+        if bpm_gate_difference_percent(neighbour, candidate) > MAX_ADJACENT_BPM_DIFFERENCE_PERCENT:
             return False
     return True
 
@@ -1196,7 +1197,7 @@ def recommend_playlist(
     if arc_shape is not None and any(
         left.bpm is not None
         and right.bpm is not None
-        and bpm_difference_percent(left.bpm, right.bpm) > MAX_ADJACENT_BPM_DIFFERENCE_PERCENT
+        and bpm_gate_difference_percent(left, right) > MAX_ADJACENT_BPM_DIFFERENCE_PERCENT
         for left, right in zip(manual_prefix, manual_prefix[1:], strict=False)
     ):
         return PlaylistRecommendation(
@@ -1433,7 +1434,7 @@ def _trim_preserving_controls(
                 if (
                     left.bpm is not None
                     and right.bpm is not None
-                    and bpm_difference_percent(left.bpm, right.bpm) > MAX_ADJACENT_BPM_DIFFERENCE_PERCENT
+                    and bpm_gate_difference_percent(left, right) > MAX_ADJACENT_BPM_DIFFERENCE_PERCENT
                 ):
                     continue
             tail = choose(index, slots - 1)
@@ -2191,6 +2192,11 @@ def _bpm_reachable_from(
         [*measurable, anchor] if anchored and anchor is not None else measurable,
         key=lambda item: (item.bpm or 0.0, item.path),
     )
+    if any(item.tempo_variable for item in line):
+        # The window walk below assumes an edge depends on BPM alone; a
+        # variable-tempo track breaks that, so use the exact pairwise gate.
+        components = _pairwise_bpm_components(line, max_bpm_difference_percent)
+        return _keep_bpm_component(tracks, components, anchor_path if anchored else None, passthrough)
     # Folded edges can jump over unrelated sorted tempos (60 -> 120 over 90).
     # Discover real components lazily, skipping positions already visited rather
     # than constructing a quadratic adjacency graph for dense BPM libraries.
@@ -2248,8 +2254,43 @@ def _bpm_reachable_from(
                         # unvisited for another component, but inspect it once.
                         index = unseen(bisect_right(bpms, bpms[index]))
         components.append(component)
+    return _keep_bpm_component(tracks, components, anchor_path if anchored else None, passthrough)
+
+
+def _pairwise_bpm_components(line: list[TrackRecord], ceiling: float) -> list[list[TrackRecord]]:
+    """Connected components under ``bpm_gate_difference_percent``, in ``line`` order.
+
+    Runs on the whole remaining candidate pool, not a trimmed subset. This
+    pairwise path is used only when a variable-tempo track is present, and it is
+    quadratic in the pool size then (measured: about 0.72 s for 5 000 tracks with
+    one variable track).
+    """
+    seen = [False] * len(line)
+    components: list[list[TrackRecord]] = []
+    for root in range(len(line)):
+        if seen[root]:
+            continue
+        seen[root] = True
+        component, frontier = [line[root]], [root]
+        while frontier and ceiling >= 0:
+            current = frontier.pop()
+            for index in range(len(line)):
+                if not seen[index] and bpm_gate_difference_percent(line[current], line[index]) <= ceiling:
+                    seen[index] = True
+                    component.append(line[index])
+                    frontier.append(index)
+        components.append(component)
+    return components
+
+
+def _keep_bpm_component(
+    tracks: list[TrackRecord],
+    components: list[list[TrackRecord]],
+    anchor_path: str | None,
+    passthrough: list[TrackRecord],
+) -> tuple[list[TrackRecord], int]:
     chosen: list[TrackRecord] | None = None
-    if anchored:
+    if anchor_path is not None:
         chosen = next((part for part in components if any(item.path == anchor_path for item in part)), None)
     if chosen is None:
         chosen = max(components, key=len)
@@ -2285,7 +2326,7 @@ def _drop_generated_tracks_after_impossible_bpm_jumps(
         if candidate.bpm is None or kept[-1].bpm is None:
             kept.append(candidate)
             continue
-        if bpm_difference_percent(kept[-1].bpm, candidate.bpm) > max_bpm_difference_percent:
+        if bpm_gate_difference_percent(kept[-1], candidate) > max_bpm_difference_percent:
             dropped_count += 1
             continue
         kept.append(candidate)

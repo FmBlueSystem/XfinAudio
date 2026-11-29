@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from xfinaudio.audio.danceability import DanceabilityProfile
+from xfinaudio.audio.key_estimate import KeyEstimate
 from xfinaudio.audio.loudness import LoudnessProfile
 from xfinaudio.audio.spectral_profile import EdgeSpectralProfile, SpectralProfile
 from xfinaudio.audio.tonal_profile import TonalProfile
@@ -37,6 +38,13 @@ class TrackRecord(BaseModel):
     # Optional and informational: excluded from metadata_status and
     # missing_required_fields so no completeness gate changes behavior.
     release_year: int | None = None
+    # Serato beatgrid facts (metadata/serato_beatgrid.py). Informational like
+    # release_year: never part of metadata_status. ``tempo_variable`` is True
+    # when Serato's grid has more than one marker and its segment tempos spread
+    # more than 2 % (VARIABLE_TEMPO_SPREAD_PERCENT); None counts mean no grid.
+    tempo_variable: bool = False
+    tempo_marker_count: int | None = Field(default=None, ge=1)
+    serato_bpm: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     tags: list[str] = Field(default_factory=list)
     metadata_status: MetadataStatus = "incomplete"
     missing_required_fields: list[str] = Field(default_factory=list)
@@ -48,3 +56,4 @@ class TrackRecord(BaseModel):
     edge_spectral_profile: EdgeSpectralProfile | None = None
     loudness_profile: LoudnessProfile | None = None
     tonal_profile: TonalProfile | None = None
+    key_estimate: KeyEstimate | None = None

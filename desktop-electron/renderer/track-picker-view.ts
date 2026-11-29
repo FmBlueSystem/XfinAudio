@@ -1,6 +1,7 @@
 import {
   nextActiveIndex, searchResultMessage, searchTracks, trackChoiceArtist, trackChoiceLabel, trackChoiceMeta, trackChoiceTitle, unavailableTrackLabel,
 } from './track-search.js';
+import { describeKeyDoubt } from './key-doubt-view.js';
 import {
   chooseIds, chosenMessage, chipRemoveLabel, clearedMessage, emptyChoiceLabel, pickerChoice, pickerChoices, removeId, removedMessage,
 } from './track-picker.js';
@@ -109,7 +110,8 @@ export function createTrackPicker(config: TrackPickerConfig): TrackPickerView {
       const item = make('li', '', 'track-result');
       item.id = `prep-${config.id}-option-${index}`;
       item.setAttribute('role', 'option');
-      item.append(make('span', trackChoiceTitle(track), 'track-result-title'), make('span', trackChoiceArtist(track), 'track-result-artist'), make('span', trackChoiceMeta(track), 'track-result-meta'));
+      const meta = make('span', trackChoiceMeta(track), 'track-result-meta'); describeKeyDoubt(meta, track);
+      item.append(make('span', trackChoiceTitle(track), 'track-result-title'), make('span', trackChoiceArtist(track), 'track-result-artist'), meta);
       item.addEventListener('click', () => choose(track.id));
       return item;
     });

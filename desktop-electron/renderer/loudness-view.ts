@@ -18,7 +18,7 @@ export function createLoudnessView(root: HTMLElement, controller: LoudnessContro
   const settings = make('fieldset'); settings.append(make('legend', 'Ajustes de sonoridad'));
   const enabled = identify(make('input'), 'enabled'); enabled.type = 'checkbox'; enabled.setAttribute('aria-describedby', 'loudness-warning');
   const enabledLabel = make('label', 'Activar análisis de sonoridad y escritura automática de etiquetas'); enabledLabel.setAttribute('for', enabled.id);
-  const warning = identify(make('p', 'Este único ajuste activa el análisis y la escritura automática de etiquetas de sonoridad: reemplaza los comentarios existentes. Antes de ejecutar se revisan las pistas y las copias de seguridad y se pide confirmación en el diálogo del sistema. Guardar los ajustes no inicia el análisis ni la preescucha.', 'review-notice'), 'warning');
+  const warning = identify(make('p', 'Este único ajuste activa el análisis y la escritura automática de etiquetas de sonoridad. La sonoridad se escribe en su propia etiqueta. No cambia comentarios, descripciones ni las muestras de audio. Antes de ejecutar se revisan las pistas y las copias de seguridad y se pide confirmación en el diálogo del sistema. Guardar los ajustes no inicia el análisis ni la preescucha.', 'review-notice'), 'warning');
   const numeric = (id: string, label: string, min: string, max: string): HTMLInputElement => {
     const input = identify(make('input'), id); input.type = 'number'; input.min = min; input.max = max; input.step = '0.5';
     const caption = make('label', label); caption.setAttribute('for', input.id); settings.append(caption, input); return input;
@@ -65,7 +65,7 @@ export function createLoudnessView(root: HTMLElement, controller: LoudnessContro
   const run = action('run', 'Analizar y escribir etiquetas…', () => { void controller.run(); }, true);
   run.setAttribute('aria-describedby', 'loudness-draft-message');
   previewSection.append(previewHeading, previewSummary,
-    make('p', 'Esta vista previa no escribe archivos. Se reemplazarán los comentarios al guardar nuevas etiquetas. Al continuar, revisa y confirma las pistas exactas y la copia de seguridad en el diálogo del sistema.', 'review-notice'), previewTracks, previewPages, run);
+    make('p', 'Esta vista previa no escribe archivos. Al guardar, la sonoridad se escribe en su propia etiqueta; no se cambian comentarios ni descripciones. Al continuar, revisa y confirma las pistas exactas y la copia de seguridad en el diálogo del sistema.', 'review-notice'), previewTracks, previewPages, run);
   const pending = identify(make('p', 'Confirma en el diálogo del sistema y espera el resultado. Cancelar detiene lo pendiente; una escritura en curso debe terminar antes de salir.', 'review-notice'), 'pending'); pending.setAttribute('role', 'status');
   const result = identify(make('p', '', 'review-notice'), 'result'); result.setAttribute('role', 'status');
   const resultWarning = identify(make('p', '', 'review-notice blocker'), 'result-warning'); resultWarning.setAttribute('role', 'alert');
