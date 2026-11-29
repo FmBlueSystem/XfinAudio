@@ -68,6 +68,13 @@ _ARTIST_CONNECTOR_WORDS = frozenset({"and", "y"})
 _TEMPO_CELL_WIDTH = math.log2(1 + BPM_TOLERANCE_PERCENT / 100) * 1.01
 _TEMPO_CELLS = int(1 / _TEMPO_CELL_WIDTH)
 
+# `RepeatIndex` duration cells are DURATION_TOLERANCE_SECONDS wide. Rule B
+# compares the *rounded* difference `abs(a - b)`, which can equal the tolerance
+# while the true gap is a hair above it (2.0 - 1 ulp vs 4.0), and such a pair
+# lands two cells apart. Probing two cells either side covers it: the true gap
+# of any rule B pair is below twice the cell width.
+_DURATION_PROBE_STEPS = (-2, -1, 0, 1, 2)
+
 
 class DuplicateTrackGroup(BaseModel):
     """One group of likely-repeated tracks, positions are 1-based playlist order."""
@@ -135,7 +142,7 @@ class RepeatIndex:
     Rule A pairs always share a folded title, rule B pairs always sit within
     `DURATION_TOLERANCE_SECONDS` and `BPM_TOLERANCE_PERCENT` of each other, so a
     track is only compared with the tracks in its title bucket and in the
-    neighbouring duration/tempo cells -- never with the whole library. The
+    nearby duration/tempo cells -- never with the whole library. The
     answer is exactly `tracks_repeat` against every added track.
     """
 
@@ -286,7 +293,7 @@ def _probe_buckets(signature: _RepeatSignature) -> list[tuple[object, ...]]:
     if signature.recording_title is not None:
         assert signature.duration is not None and signature.bpm is not None
         duration, tempo = _duration_cell(signature.duration), _tempo_cell(signature.bpm)
-        for duration_step in (-1, 0, 1):
+        for duration_step in _DURATION_PROBE_STEPS:
             for tempo_step in (-1, 0, 1):
                 buckets.append(("cell", duration + duration_step, (tempo + tempo_step) % _TEMPO_CELLS))
     return buckets

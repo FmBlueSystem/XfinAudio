@@ -36,17 +36,21 @@ check now share one grouping, `RepeatIndex` in `quality/duplicate_tracks.py`:
 
 What changed:
 
-- **A generated or extended list never pairs two tracks the readiness check
-  would flag**, so «Tell Me Why» and «Tell Me Why Tell me why (Ultimix)» no
-  longer appear in one list.
+- **Generation, extend/fit and replacement never add a track the readiness
+  check would flag** as a repeat of one already in the list, so a new list no
+  longer pairs «Tell Me Why» and «Tell Me Why Tell me why (Ultimix)».
 - **Replacement candidates never offer a repeat** of a track already in the
   list.
+- **Extend/fit keeps every track already in the list** and filters only the
+  new candidates. A list made before 2.48.0 that already holds two versions of
+  one song keeps both after extending; «Resolver repetidos» on the «Pistas
+  repetidas» warning clears repeats already in a list.
 - **Different songs by one artist are still allowed together.**
 
 ## Faster generation
 
 The shared grouping compares a track only with the tracks in its title bucket
-and in the neighbouring duration and tempo cells, never with the whole
+and in the nearby duration and tempo cells, never with the whole
 library, and gives exactly the same answer as comparing every pair. On a
 10 390-track library, `generate_plan` went from **about 2.2 s to about 1.8 s**.
 

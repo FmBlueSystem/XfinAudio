@@ -6,6 +6,7 @@ from xfinaudio.library.models import TrackRecord
 from xfinaudio.quality.duplicate_tracks import (
     _TEMPO_CELL_WIDTH,
     _TEMPO_CELLS,
+    DURATION_TOLERANCE_SECONDS,
     RepeatIndex,
     find_duplicate_groups,
     tracks_repeat,
@@ -101,3 +102,47 @@ def test_a_non_finite_duration_never_breaks_a_whole_index(duration):
     assert index.matches(tracks[1]) == [1]
     assert index.matches(tracks[2]) == [2, 3]
     assert [group.positions for group in find_duplicate_groups(tracks)] == [(3, 4)]
+
+
+def _recording(i, title, duration):
+    return _t(i, title, "Dolly Parton", duration, 105.0)
+
+
+def test_rounding_at_a_duration_cell_edge_never_hides_a_pair():
+    # abs(4.0 - nextafter(2.0, 0.0)) rounds to exactly 2.0, so rule B matches,
+    # yet the two durations sit two duration cells apart.
+    a = _recording(1, "9 To 5", math.nextafter(2.0, 0.0))
+    b = _recording(2, "To 5", 4.0)
+    assert _all_rules(a, b) == {True}
+
+
+def _near_cell_edges():
+    """Durations one ulp around, and on, every duration-cell edge in a song's range."""
+    width = DURATION_TOLERANCE_SECONDS
+    for step in range(0, 400):
+        edge = step * width
+        below, above = math.nextafter(edge, -math.inf), math.nextafter(edge, math.inf)
+        yield from (below, edge, above)
+
+
+def test_repeat_index_matches_the_pairwise_rule_near_every_duration_cell_edge():
+    durations = sorted(set(_near_cell_edges()))
+    misses = []
+    for left in durations:
+        a = _recording(1, "9 To 5", left)
+        for offset in (
+            DURATION_TOLERANCE_SECONDS,
+            math.nextafter(DURATION_TOLERANCE_SECONDS, 0.0),
+            math.nextafter(DURATION_TOLERANCE_SECONDS, math.inf),
+            2 * DURATION_TOLERANCE_SECONDS,
+        ):
+            for right in (left + offset, left - offset, math.nextafter(left + offset, math.inf)):
+                b = _recording(2, "To 5", right)
+                expected = tracks_repeat(a, b)
+                if {
+                    expected,
+                    bool(RepeatIndex([a]).matches(b)),
+                    bool(RepeatIndex([b]).matches(a)),
+                } != {expected}:
+                    misses.append((left, right))
+    assert misses == []

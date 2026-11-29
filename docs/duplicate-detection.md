@@ -68,12 +68,14 @@ and B exactly as above:
   versions of one song;
 - growing the list (`review.extend`) and fitting it to a period
   (`review.fit_period`) skip any candidate the `RepeatIndex` of the list
-  flags;
+  flags. They keep every track already in the list, so repeats a list held
+  before (for example one made before 2.48.0) stay until «Resolver repetidos»
+  clears them;
 - the replacement candidates (`review.candidates`, «Resolver repetidos») never
   offer a repeat of a track still in the list.
 
 `RepeatIndex` compares a track only with tracks that share its folded title
-(rule A), or that sit in the neighbouring duration and tempo cells (rule B, with
+(rule A), or that sit in the nearby duration and tempo cells (rule B, with
 the BPM on an octave circle so half time folds). The answer is the same as
 checking every pair, but grouping the whole library stays well under a second.
 
