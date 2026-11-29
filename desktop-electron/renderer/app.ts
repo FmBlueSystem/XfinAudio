@@ -5,7 +5,7 @@ import type {GenreFit} from './prep-guidance.js';
 import {genreFit} from './genre-picker.js';
 import type {GenreCatalog} from './genre-picker.js';
 import type {OperationStage} from './operation-status.js';
-import {pendingReviewChecks,transitionQuality,transitionScoresOf} from './review-facts.js';
+import {pendingReviewChecks,reviewNoticeCount,transitionQuality,transitionScoresOf} from './review-facts.js';
 import { SHORT_LIST_NO_CANDIDATES, SHORT_LIST_WITHOUT_GENRE, alternativeLabel, extendLabel, extendedLine, isShortListWarning, largerAlternative, shortListGenre, shortListOf, shortListTitle } from './short-list-notice.js';
 import type { ShortListFact } from './short-list-notice.js';
 import {LegacyImportController} from './legacy-import.js';
@@ -1385,7 +1385,13 @@ function renderVariants(): void {
     const descriptions:Record<PrepVariant,string>={safe:'Prioriza la cercanía al género solicitado y los límites de preparación.',balanced:'Equilibra la intención de la sesión con conexiones entre géneros etiquetados.',adventurous:'Explora conexiones más amplias conservando las comprobaciones de preparación.'};
     card.append(make('h3', variantNames[variant.name]), make('p', descriptions[variant.name]), readiness);
     const original=make('details');original.append(make('summary','Descripción del motor'),make('p',localizeReviewNotice(variant.description)));card.append(original);
-    card.append(make('p', `${variant.trackCount} pistas · ${variant.warnings.length} avisos · ${variant.blockers.length} bloqueos`));
+    // T10: «avisos» adds the readiness checks that need review. Each variant summary publishes its own
+    // readinessReviewCount; an older core sends none, so the reviewed variant borrows its review's checks
+    // together with its transitions, so «Avisos de transición» is counted the way the headline counts it.
+    const ownChecks = (variant as { readinessChecks?: unknown }).readinessChecks;
+    const borrowed = ownChecks === undefined && review?.variant === variant.name ? review as { readinessChecks?: unknown; transitions?: unknown } : undefined;
+    const checks = ownChecks ?? borrowed?.readinessChecks;
+    card.append(make('p', `${variant.trackCount} pistas · ${reviewNoticeCount({ warnings: variant.warnings, readinessChecks: checks, transitions: borrowed?.transitions, readinessReviewCount: variant.readinessReviewCount })} avisos · ${variant.blockers.length} bloqueos`));
     card.append(make('p', `Puntuación del motor: ${Number.isFinite(variant.qualityScore) ? variant.qualityScore.toLocaleString('es', { maximumFractionDigits: 2 }) : '—'}`, 'field-hint'));
     const button = make('button', review?.variant === variant.name ? 'Volver a revisar' : 'Revisar alternativa', 'button subtle full-width');
     button.type = 'button'; button.dataset.mutation = ''; button.dataset.variant = variant.name;

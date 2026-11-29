@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from xfinaudio.library.models import TrackRecord
-from xfinaudio.quality.dj_readiness import DjReadinessReport, build_dj_readiness_report
+from xfinaudio.quality.dj_readiness import DjReadinessReport, build_dj_readiness_report, is_live_ready
 from xfinaudio.quality.recommendation_quality import build_quality_report
 from xfinaudio.recommendation.controls import DJControls
 from xfinaudio.recommendation.playlist_service import PlaylistRecommendation
@@ -70,15 +70,14 @@ def live_session_ready(
     spectral_cohesion: float = 0.0,
 ) -> bool:
     """Require applied readiness and fresh local validation; never trust a stale badge."""
-    if recommendation is None or readiness is None or readiness.status != "ready":
-        return False
-    if readiness.blocker_count or readiness.review_count or any(check.status != "ready" for check in readiness.checks):
+    # Advisory checks (key clashes, BPM drift, track lengths) never refuse Live; every other check must be ready.
+    if recommendation is None or readiness is None or readiness.blocker_count or not is_live_ready(readiness):
         return False
     paths = [track.path for track in recommendation.ordered_tracks]
     if len(paths) < 2 or not _controls_allow(recommendation, paths, locked_paths, excluded_paths):
         return False
     _, measured = _rescore(recommendation, paths, spectral_cohesion)
-    return measured.status == "ready"
+    return is_live_ready(measured)
 
 
 def rank_live_candidates(
@@ -112,7 +111,7 @@ def rank_live_candidates(
         if not _controls_allow(recommendation, proposed, locked_paths, excluded_paths):
             continue
         measured, readiness = _rescore(recommendation, proposed, spectral_cohesion)
-        if readiness.status != "ready":
+        if not is_live_ready(readiness):
             continue
         index = len(played_paths)
         ranked.append(LiveCandidate(measured.ordered_tracks[index], measured.transition_scores[index - 1], readiness))

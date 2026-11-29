@@ -45,14 +45,14 @@
    "/lib/28.flac"
   ],
   "same_energy|None|8|warmup": [
+   "/lib/10.flac",
+   "/lib/27.flac",
    "/lib/13.flac",
    "/lib/19.flac",
-   "/lib/27.flac",
    "/lib/35.flac",
-   "/lib/30.flac",
-   "/lib/16.flac",
+   "/lib/26.flac",
    "/lib/25.flac",
-   "/lib/26.flac"
+   "/lib/16.flac"
   ],
   "warmup|/lib/00.flac|None|None": [
    "/lib/00.flac",

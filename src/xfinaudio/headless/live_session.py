@@ -12,6 +12,7 @@ from xfinaudio.application.live_assistance import LiveCandidate, live_session_re
 from xfinaudio.headless.common import BackendError, _public_track
 from xfinaudio.headless.serato_safety import opaque_id
 from xfinaudio.headless.serato_source import load_source
+from xfinaudio.quality.dj_readiness import is_live_ready
 from xfinaudio.recommendation.playlist_service import PlaylistRecommendation
 
 if TYPE_CHECKING:
@@ -91,7 +92,9 @@ class LiveGuidance:
             raise BackendError("live_not_ready", "A current fully ready reviewed set is required")
         source = load_source(self.backend, {"kind": "review", "reviewId": review_id})
         if (
-            source.readiness != "ready"
+            source.readiness not in {"ready", "needs_review"}
+            # «needs_review» is fine only from advisory checks alone in the source's own report.
+            or (source.readiness == "needs_review" and (source.report is None or not is_live_ready(source.report)))
             or source.blockers
             or not live_session_ready(
                 review.recommendation,

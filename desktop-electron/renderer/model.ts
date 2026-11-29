@@ -32,7 +32,7 @@ export interface LibraryResult { tracks: Track[]; count: number; cancelled?: boo
 export type PrepVariant = 'safe' | 'balanced' | 'adventurous';
 export type Readiness = 'ready' | 'needs_review' | 'blocked';
 export interface PrepStrategy { name: string; displayName: string; description: string; requiresVibeMetadata: boolean; }
-export interface PrepVariantSummary { name: PrepVariant; description: string; trackCount: number; readiness: Readiness; warnings: string[]; blockers: string[]; qualityScore: number; }
+export interface PrepVariantSummary { name: PrepVariant; description: string; trackCount: number; readiness: Readiness; readinessReviewCount?: number; warnings: string[]; blockers: string[]; qualityScore: number; }
 export interface PrepInput {
   targetTrackCount: number; name: string; strategy?: string; targetMinutes?: number;
   slotRole?: 'warmup' | 'peak_time' | 'chill' | null; genreFocus?: string;

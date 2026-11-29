@@ -14,7 +14,7 @@ from xfinaudio.headless.metadata_export import select_metadata_worklist
 from xfinaudio.headless.playlist_editor import _playlist_id, _revision
 from xfinaudio.headless.serato_safety import opaque_id, source_identity
 from xfinaudio.library.models import TrackRecord
-from xfinaudio.quality.dj_readiness import build_dj_readiness_report
+from xfinaudio.quality.dj_readiness import DjReadinessReport, build_dj_readiness_report
 from xfinaudio.quality.recommendation_quality import build_quality_report
 from xfinaudio.recommendation.playlist_service import PlaylistRecommendation
 
@@ -40,6 +40,8 @@ class ExportSource:
     # The spectral cohesion a saved set's readiness was assessed with; it is part of the
     # revision, so a preview never confirms readiness or warnings it did not show (S4).
     spectral_cohesion: float | None = None
+    # The readiness report this load assessed, so a gate can judge each check by label.
+    report: DjReadinessReport | None = None
 
 
 def load_source(backend: HeadlessBackend, value: Any, *, checked: frozenset[str] | None = None) -> ExportSource:
@@ -163,6 +165,7 @@ def load_source(backend: HeadlessBackend, value: Any, *, checked: frozenset[str]
         metadata_records,
         tuple(identities),
         cohesion,
+        report,
     )
 
 

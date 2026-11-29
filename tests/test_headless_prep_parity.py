@@ -19,6 +19,7 @@ from xfinaudio.headless.backend import BackendError, HeadlessBackend
 from xfinaudio.headless.server import JsonlServer
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.library.scan_service import ScanCancellationToken
+from xfinaudio.quality.dj_readiness import headline_review_count
 from xfinaudio.recommendation.prep_copilot import DJSetIntent, build_prep_copilot_plan
 
 
@@ -96,6 +97,7 @@ def test_generate_select_and_save_use_real_variants_and_fresh_review(tmp_path: P
             "description": variant.description,
             "trackCount": len(selected["tracks"]),
             "readiness": selected["readiness"],
+            "readinessReviewCount": headline_review_count(variant.recommendation, variant.readiness),
             "warnings": selected["warnings"],
             "blockers": selected["blockers"],
             "qualityScore": selected["qualityScore"],
