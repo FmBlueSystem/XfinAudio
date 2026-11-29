@@ -4,6 +4,8 @@ export interface ProfileStatus {
   totalTracks:number;readyCount:number;spectralReadyCount:number;danceabilityReadyCount:number;edgeReadyCount:number;
   spectralPendingCount:number;danceabilityPendingCount:number;edgePendingCount:number;
   edgeNotApplicableCount:number;
+  /** The essentia key stage; absent from cores that predate it. */
+  keyReadyCount?:number;keyPendingCount?:number;
   pendingCount:number;failedCount:number;estimatedRemainingSeconds:number|null;
 }
 /** completeCount/incompleteCount retain library metadata meanings; status owns profile readiness. */
@@ -25,16 +27,20 @@ export function profileStatus(value:ProfileStatus):ProfileStatus {
     // A short track is complete without an edge profile, so ready + not applicable + pending is the library.
     ||status.edgeReadyCount+status.edgeNotApplicableCount+status.edgePendingCount!==status.totalTracks
     ||(status.state==='complete'&&status.pendingCount!==0))return invalid();
+  const hasKey=status.keyReadyCount!==undefined||status.keyPendingCount!==undefined;
+  if(hasKey){const ready=status.keyReadyCount,pending=status.keyPendingCount;
+    if(!Number.isSafeInteger(ready)||!Number.isSafeInteger(pending)||(ready as number)<status.readyCount||(pending as number)<0||(ready as number)+(pending as number)!==status.totalTracks)return invalid();}
   const remaining=status.estimatedRemainingSeconds;
   if(remaining!==null&&(!Number.isSafeInteger(remaining)||remaining<0||remaining>315360000||(status.pendingCount===0&&remaining!==0)))return invalid();
-  return {state:status.state,...Object.fromEntries(keys.map(key=>[key,status[key]])),estimatedRemainingSeconds:remaining} as ProfileStatus;
+  const key=hasKey?{keyReadyCount:status.keyReadyCount,keyPendingCount:status.keyPendingCount}:{};
+  return {state:status.state,...Object.fromEntries(keys.map(key=>[key,status[key]])),...key,estimatedRemainingSeconds:remaining} as ProfileStatus;
 }
 /** Spanish phrasing for tracks whose edge windows do not apply; empty when there are none. */
 export function profileShortTracksLabel(count:number|undefined):string {
   if(typeof count!=='number'||!Number.isSafeInteger(count)||count<=0)return '';
   return `${count} no aplican (menos de ${minEdgeTrackSeconds} s)`;
 }
-export const profileStageNames:Record<string,string>={spectral:'perfil espectral',danceability:'bailabilidad',edge:'bordes de entrada y salida'};
+export const profileStageNames:Record<string,string>={spectral:'perfil espectral',danceability:'bailabilidad',edge:'bordes de entrada y salida',key:'tonalidad (segundo detector)'};
 /** Spanish rounding of a measured estimate; nothing is claimed without one. */
 export function profileEta(seconds:number|null|undefined):string {
   if(typeof seconds!=='number'||!Number.isSafeInteger(seconds)||seconds<=0)return '';
@@ -48,7 +54,8 @@ export function profileSummary(status:ProfileStatus|null,stale:boolean,pending:b
   if(stale)return 'La biblioteca cambió. Vuelve a escanear para actualizar los perfiles.';
   if(!status)return pending?'Completando perfiles locales…':'Perfiles todavía sin consultar.';
   const label={idle:'Perfiles pendientes',complete:'Perfiles completos',partial:'Perfiles parciales',cancelled:'Análisis de perfiles cancelado',unavailable:'Perfiles no disponibles'}[status.state];
-  const perStage=`Pendientes por análisis: espectral ${status.spectralPendingCount} · bailabilidad ${status.danceabilityPendingCount} · bordes ${status.edgePendingCount}.`;
+  const keyPending=status.keyPendingCount??0;
+  const perStage=`Pendientes por análisis: espectral ${status.spectralPendingCount} · bailabilidad ${status.danceabilityPendingCount} · bordes ${status.edgePendingCount}.${keyPending?` Tonalidad (segundo detector): ${keyPending} pendientes.`:''}`;
   // Short tracks are complete without edges, so they are named apart from the pending work.
   const shortTracks=profileShortTracksLabel(status.edgeNotApplicableCount);
   // A running job reports its own measurement; the stored status is the last one it published.
@@ -58,7 +65,7 @@ export function profileSummary(status:ProfileStatus|null,stale:boolean,pending:b
 export function createProfilesView(root:HTMLElement,host:{canAct():boolean;retry():void;rescanAndComplete():void}):(status:ProfileStatus|null,stale:boolean,pending:boolean,error:string,remaining?:number|null)=>void {
   const section=document.createElement('section');section.className='surface review-notice';section.setAttribute('aria-label','Perfiles locales');
   const summary=document.createElement('p');summary.id='profiles-summary';summary.setAttribute('role','status');
-  const hint=document.createElement('p');hint.className='field-hint';hint.textContent='Análisis local de solo lectura para las estrategias existentes. Los metadatos siguen disponibles; no escribe etiquetas ni inicia reproducción.';
+  const hint=document.createElement('p');hint.className='field-hint';hint.textContent='Análisis local de solo lectura para las estrategias existentes. Los metadatos siguen disponibles; no escribe etiquetas ni inicia reproducción. Incluye un segundo detector de tonalidad (essentia) que solo avisa «Tonalidad dudosa»; la tonalidad de Mixed In Key no cambia.';
   const failure=document.createElement('p');failure.id='profiles-error';failure.setAttribute('role','alert');
   const retry=document.createElement('button');retry.id='profiles-retry';retry.type='button';retry.className='button subtle';retry.textContent='Completar / reintentar perfiles';retry.addEventListener('click',()=>{if(!retry.disabled&&host.canAct())host.retry();});
   // S1: a stale library still has one forward path, the rescan whose completion chains step 2/2.

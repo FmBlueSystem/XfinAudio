@@ -12,6 +12,10 @@ export interface Track {
   /** Serato's beatgrid has several tempo markers: the BPM is not one exact number. */
   bpmVariable?: boolean;
   key: string | null;
+  /** The stored Mixed In Key key equals neither essentia estimate (core: audio/key_estimate.py). */
+  keyDoubtful?: boolean;
+  /** essentia's second-opinion keys; null when the track was not analysed yet. */
+  keyEstimate?: { edma: string; bgate: string } | null;
   energy: number | null;
   duration: number | null;
   genre?: string;
@@ -126,6 +130,20 @@ export const VARIABLE_BPM_LABEL = 'BPM variable';
 export function bpmText(track: Pick<Track, 'bpm' | 'bpmVariable'>): string {
   const value = track.bpm === null ? '—' : String(track.bpm);
   return track.bpmVariable === true ? `${value} · ${VARIABLE_BPM_LABEL}` : value;
+}
+/** «Tonalidad dudosa: otro detector dice 9A» (edma, plus bgate when it differs); empty when the key is not doubtful. */
+export function keyDoubtText(track: Pick<Track, 'keyDoubtful' | 'keyEstimate'>): string {
+  const estimate = track.keyEstimate;
+  if (track.keyDoubtful !== true || !estimate) return '';
+  return estimate.edma === estimate.bgate
+    ? `Tonalidad dudosa: otro detector dice ${estimate.edma}`
+    : `Tonalidad dudosa: otros detectores dicen ${estimate.edma} y ${estimate.bgate}`;
+}
+/** Key text: the stored key, plus the doubt warning when the other detector disagrees. */
+export function keyText(track: Pick<Track, 'key' | 'keyDoubtful' | 'keyEstimate'>): string {
+  const doubt = keyDoubtText(track);
+  const value = track.key || '—';
+  return doubt ? `${value} · ${doubt}` : value;
 }
 export function hasPrepMetadata(track: Track): boolean {
   return Number.isFinite(track.bpm) && (track.bpm ?? 0) > 0 && Boolean(track.key)

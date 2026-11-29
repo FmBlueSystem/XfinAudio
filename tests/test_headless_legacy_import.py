@@ -392,6 +392,8 @@ def test_legacy_schema_versions_and_additive_column_order_import_without_source_
         # Schema v8 added these; no v5-v7 database has them.
         for column in ("tempo_variable", "tempo_marker_count", "serato_bpm"):
             db.execute(f"ALTER TABLE tracks DROP COLUMN {column}")
+        # Schema v9 added the essentia key estimate; no v5-v8 database has it.
+        db.execute("ALTER TABLE tracks DROP COLUMN key_estimate_json")
         if version == 5:
             db.execute("ALTER TABLE tracks DROP COLUMN tonal_profile_json")
         db.execute(f"PRAGMA user_version={min(version, 6)}")

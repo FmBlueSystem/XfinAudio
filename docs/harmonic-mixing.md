@@ -12,7 +12,8 @@ XfinAudio is intentionally non-destructive:
 
 - It does not mutate audio files.
 - It does not render, mix, crossfade, time-stretch, pitch-shift, or analyze waveforms.
-- It does not perform key detection, BPM detection, beat tracking, cue detection, phrase detection, stem separation, or final mix rendering.
+- It does not perform BPM detection, beat tracking, cue detection, phrase detection, stem separation, or final mix rendering.
+- Its only key analysis is the advisory key cross-check (essentia), which never replaces, overrides, or writes the Mixed In Key key; it only warns and lowers harmonic confidence (see [key-doubt-warning.md](key-doubt-warning.md)).
 - It does not mutate live Serato database V2 files.
 - Serato crate writes stay behind the documented explicit safe export/backup/validation flow.
 - Manual desktop QA is still required before release claims involving real DJ workflows.

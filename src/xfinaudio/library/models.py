@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from xfinaudio.audio.danceability import DanceabilityProfile
+from xfinaudio.audio.key_estimate import KeyEstimate
 from xfinaudio.audio.loudness import LoudnessProfile
 from xfinaudio.audio.spectral_profile import EdgeSpectralProfile, SpectralProfile
 from xfinaudio.audio.tonal_profile import TonalProfile
@@ -54,3 +55,4 @@ class TrackRecord(BaseModel):
     edge_spectral_profile: EdgeSpectralProfile | None = None
     loudness_profile: LoudnessProfile | None = None
     tonal_profile: TonalProfile | None = None
+    key_estimate: KeyEstimate | None = None

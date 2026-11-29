@@ -23,6 +23,7 @@ Known review caveats:
 - Qt/PySide6 is no longer a dependency and is not bundled; binary/app bundle redistribution obligations for the remaining third-party dependencies (for example FFmpeg) require legal review before any public redistribution.
 - mutagen licensing and redistribution obligations require legal review before binary/app bundle redistribution.
 - librosa, numpy, scipy, and other scientific-Python transitive dependencies must be reviewed before binary/app bundle redistribution.
+- essentia 2.1b6.dev1389 (Music Technology Group, Universitat Pompeu Fabra) is a runtime dependency used only for the advisory second-opinion key estimate («Tonalidad dudosa»). It is licensed AGPL-3.0-only. GPLv3 §13 permits combining GPL-3.0-only XfinAudio with an AGPLv3 library in one work; each part keeps its own licence, and a redistributed binary must carry essentia's licence text and corresponding source. Its wheels vendor further native libraries (an older FFmpeg, x264, FFTW and others) that need their own review before binary/app bundle redistribution. See `docs/third-party-license-inventory.md`.
 - Other third-party dependencies must be reviewed before binary/app bundle redistribution.
 
 ## Trademarks

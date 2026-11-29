@@ -21,6 +21,7 @@ Evidence: committed npm/headless/freezer locks, matching installed Linux Python 
 | `cffi` | 2.0.0 | MIT |
 | `charset-normalizer` | 3.4.7 | MIT |
 | `decorator` | 5.3.1 | BSD-2-Clause |
+| `essentia` | 2.1b6.dev1389 | AGPL-3.0-only |
 | `idna` | 3.18 | BSD-3-Clause |
 | `joblib` | 1.5.3 | BSD-3-Clause |
 | `lazy-loader` | 0.5 | BSD-3-Clause |
@@ -37,10 +38,12 @@ Evidence: committed npm/headless/freezer locks, matching installed Linux Python 
 | `pycparser` | 3.0 | BSD-3-Clause |
 | `pydantic` | 2.13.4 | MIT |
 | `pydantic-core` | 2.46.4 | MIT |
+| `pyyaml` | 6.0.4 | MIT |
 | `requests` | 2.34.2 | Apache-2.0 |
 | `scikit-learn` | 1.9.0 | BSD-3-Clause |
 | `scipy` | 1.18.1 | Full license/third-party text in `License`; classifier: BSD License; see `scipy-1.18.1.dist-info/LICENSE.txt` |
 | `setproctitle` | 1.3.7 | BSD-3-Clause |
+| `six` | 1.17.0 | MIT |
 | `soundfile` | 0.14.0 | BSD 3-Clause License |
 | `soxr` | 1.1.0 | LGPL-2.1-or-later |
 | `threadpoolctl` | 3.6.0 | BSD-3-Clause |
@@ -48,6 +51,16 @@ Evidence: committed npm/headless/freezer locks, matching installed Linux Python 
 | `typing-inspection` | 0.4.2 | MIT |
 | `urllib3` | 2.7.0 | MIT |
 | `watchdog` | 6.0.0 | Apache-2.0 |
+
+#### essentia (added 2026-11-28, key-doubt warning)
+
+`essentia` 2.1b6.dev1389 (`essentia.__version__` = `2.1-beta6-dev`) is a runtime dependency for the second-opinion key estimate (`src/xfinaudio/audio/key_estimate.py`, see `docs/key-doubt-warning.md`). It pulls in `pyyaml` 6.0.4 (MIT) and `six` 1.17.0 (MIT), so the headless closure grew from 33 to 36 packages. Installed metadata: `License-Expression: AGPL-3.0-only`, license files `COPYING.txt` and `AUTHORS` in `essentia-2.1b6.dev1389.dist-info/licenses/`.
+
+- **Licence compatibility.** XfinAudio is GPL-3.0-only. GPLv3 §13 explicitly permits combining GPLv3 code with code under AGPLv3 into one work; the AGPL part keeps its own terms (including its §13 network-interaction clause) and the GPL part keeps GPLv3. XfinAudio does not offer the work over a network, so the AGPL §13 source offer is not triggered by the desktop app; any redistributed binary must still carry essentia's licence and corresponding source. This is a recorded compatibility note, not legal clearance.
+- **Wheels.** 2.1b6.dev1389 is the newest release with a CPython 3.12 macOS arm64 wheel (`2.1b6.dev1438` ships cp314 only): `essentia-2.1b6.dev1389-cp312-cp312-macosx_15_0_arm64.whl`, 20,350,841 bytes, sha256 `ca58a269185c49da232e5f4c177b566f7d248c57b113dd355af778ac0b132e6e`. Also published for cp312: `macosx_13_0_x86_64` (21,946,388 bytes) and `manylinux_2_17_x86_64` (13,763,604 bytes). There is **no Linux aarch64 wheel**; no workflow or `packaging/linux` recipe targets aarch64 today.
+- **Minimum macOS.** The arm64 extension is built with `minos 15.0` (`LC_BUILD_VERSION`), so the frozen core needs **macOS 15 or later on Apple silicon**. `packaging/` sets no `LSMinimumSystemVersion` of its own (Electron's default applies) and the DMG builder is already arm64-only (`packaging/macos/build.py`), so the real floor of a packaged app rises to macOS 15; state it in release notes.
+- **Size and native closure.** Installed, the package is about 47 MB, of which 46 MB are 43 vendored dylibs in `essentia/.dylibs/` (delocate layout, `@loader_path`). They include an FFmpeg 2.8-era `libavcodec.56`/`libavformat.56`/`libavutil.54`, `libx264`, `libfftw3f`, `libchromaprint`, `libsamplerate`, SDL and others, each under its own (often GPL/LGPL) terms. These are separate from the app's own FFmpeg 7.1.1 and must be inventoried per bundle before any binary redistribution.
+- **PyInstaller.** `audio/key_estimate.py` imports essentia lazily (`importlib`), so the import scan does not see it, and pyinstaller-hooks-contrib 2026.5 has no essentia hook. `packaging/linux/build.py` (reused by the macOS recipe) therefore adds `--collect-all essentia` when the headless lock pins it, which collects `_essentia`, every submodule and the vendored `.dylibs`; the existing per-package `--copy-metadata` carries the dist-info licence files. `tests/test_freeze_collects_essentia.py` pins that flag. No release build was run for this change; the bundle's actual contents remain to be inspected.
 
 ### npm lock metadata
 
@@ -102,7 +115,7 @@ Evidence: committed npm/headless/freezer locks, matching installed Linux Python 
 
 ### Native-wheel notice evidence and remaining review
 
-The 33-row Python table is not a native-library closure. In the inspected Linux wheels:
+The Python table (33 rows before essentia; 36 with it) is not a native-library closure. In the inspected Linux wheels:
 
 - NumPy and SciPy ship OpenBLAS/LAPACK, libgfortran and libquadmath libraries. Their wheel `LICENSE.txt` files identify those components and additional terms, including the GCC Runtime Library Exception. NumPy's metadata expression alone does not enumerate all these binary-library terms; retain the complete wheel notices and match the actual native inventory
 - llvmlite provides `licenses/LICENSE.thirdparty` for LLVM; Numba provides `licenses/LICENSES.third-party`; SoXR provides `COPYING.LGPL`, `LICENSE-libsoxr.txt` and `LICENSE-PFFFT.txt` alongside its own `LICENSE.txt`. Check source/build and redistribution requirements against the files actually included

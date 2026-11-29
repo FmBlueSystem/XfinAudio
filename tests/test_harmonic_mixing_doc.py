@@ -42,6 +42,18 @@ def test_harmonic_mixing_doc_does_not_advertise_unimplemented_cli_or_dsp_scope()
         "xfinaudio export <playlist-id>",
         "C++ audio engine",
         "Render de mezcla final",
+        "It does not perform key detection",
+        "detects BPM",
+        "beat tracking is supported",
+        "replaces the Mixed In Key key with",
     ]
     for fragment in forbidden_fragments:
         assert fragment not in text
+
+
+def test_harmonic_mixing_doc_states_the_advisory_key_cross_check_exception() -> None:
+    text = " ".join(read_doc().split())
+    assert "It does not perform BPM detection, beat tracking, cue detection, phrase detection" in text
+    assert "advisory key cross-check" in text
+    assert "never replaces, overrides, or writes the Mixed In Key key" in text
+    assert "key-doubt-warning.md" in text

@@ -114,9 +114,9 @@ def test_schema_v7_database_gains_tempo_columns_after_a_backup(tmp_path: Path) -
 
     repository = TrackRepository(db_path)
 
-    assert SCHEMA_VERSION == 8
+    assert SCHEMA_VERSION == 9
     with sqlite3.connect(db_path) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 9
         columns = {row[1] for row in db.execute("PRAGMA table_info(tracks)")}
     assert {"tempo_variable", "tempo_marker_count", "serato_bpm"} <= columns
     backup = tmp_path / "tracks.db.schema-v7.bak"

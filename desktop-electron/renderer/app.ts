@@ -50,7 +50,7 @@ import { SeratoQuickExportController, createSeratoQuickExportView, quickExportAv
 import { errorCode,userErrorMessage } from './errors.js';
 import { SavedPlaylistEditor } from './editor.js';
 import { createEditorView } from './editor-view.js';
-import { bpmText, buildPrepInput, canSaveAsNew, canSaveReview, filterTracks, formatDuration, formatAudioFormat, formatBitrate, hasPrepMetadata, isCoreFailure, isCoreRestored, normalizePrepName, OperationGate } from './model.js';
+import { bpmText, keyDoubtText, buildPrepInput, canSaveAsNew, canSaveReview, filterTracks, formatDuration, formatAudioFormat, formatBitrate, hasPrepMetadata, isCoreFailure, isCoreRestored, normalizePrepName, OperationGate } from './model.js';
 import type { LibraryResult, MetadataFilter, PlaylistSummary, PrepFields, PrepStrategy, PrepVariant, PrepVariantSummary, Readiness, ReviewResult, Route as ExistingRoute, Track, XfinApi } from './model.js';
 import { renderMetadataPanel } from './metadata.js';
 import type { MetadataReport } from './metadata.js';
@@ -1042,6 +1042,8 @@ function renderTable(target: string, tracks: Track[], transitions: number[] | nu
     row.append(make('td', bpmText(track), 'numeric'));
     const key = make('td');
     key.append(make('span', track.key || '—', track.key ? 'key-pill' : 'muted'));
+    const doubt = keyDoubtText(track);
+    if (doubt) key.append(make('span', doubt, 'key-doubt'));
     row.append(key);
     const energy = make('td');
     energy.append(make('span', track.energy === null ? '—' : String(track.energy), 'energy-value'));

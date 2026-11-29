@@ -6,6 +6,7 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
+from xfinaudio.audio.key_estimate import key_is_doubtful
 from xfinaudio.library.models import TrackRecord
 
 
@@ -40,6 +41,13 @@ def _public_track(track: TrackRecord) -> dict[str, Any]:
         # Serato's grid has more than one tempo marker: the BPM is not one number.
         "bpmVariable": track.tempo_variable,
         "key": track.camelot_key,
+        # «Tonalidad dudosa»: the stored key equals neither essentia estimate (audio/key_estimate.py).
+        "keyDoubtful": key_is_doubtful(track.camelot_key, track.key_estimate),
+        "keyEstimate": (
+            None
+            if track.key_estimate is None
+            else {"edma": track.key_estimate.edma.camelot, "bgate": track.key_estimate.bgate.camelot}
+        ),
         "energy": track.energy_level,
         "duration": track.duration,
         "genre": track.genre or "",

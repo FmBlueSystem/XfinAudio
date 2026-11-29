@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from xfinaudio.audio.key_estimate import key_doubt_alternatives, key_doubt_text
 from xfinaudio.audio.spectral_profile import score_spectral_similarity
 from xfinaudio.audio.tonal_profile import tiv_compatibility
 from xfinaudio.library.models import TrackRecord
@@ -243,6 +244,12 @@ def score_transition(
         left_key = _shifted_key(left.camelot_key or "", scoring_config.key_shift.left_semitones)
         right_key = _shifted_key(right.camelot_key or "", scoring_config.key_shift.right_semitones)
         harmonic_score = score_camelot_transition(left_key, right_key, boost_rules)
+        doubts = [
+            (label, key_doubt_alternatives(track.camelot_key, track.key_estimate))
+            for label, track in (("pista izquierda", left), ("pista derecha", right))
+        ]
+        if any(alternatives for _, alternatives in doubts):
+            harmonic_score *= KEY_DOUBT_HARMONIC_FACTOR
     except ValueError:
         return _store(
             TransitionScore(
@@ -274,6 +281,12 @@ def score_transition(
             else f"Energy level difference is {energy_delta:g}"
         ),
     ]
+    warnings.extend(
+        f"Tonalidad dudosa en la {label}: {key_doubt_text(alternatives)}; "
+        f"la compatibilidad armónica cuenta al {KEY_DOUBT_HARMONIC_FACTOR:.0%}"
+        for label, alternatives in doubts
+        if alternatives
+    )
     if variable_tempo:
         explanations.append(
             f"Tempo variable: BPM compared with {VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT:g} points of extra tolerance"
@@ -392,6 +405,14 @@ HALF_TIME_RATIO_TOLERANCE = 0.02
 # markers). 2 points turns the 3 % adjacency budget into an effective 5 %, the
 # DJ-study tolerance the research suggests. Fixed-tempo pairs use 0.
 VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT = 2.0
+
+# Multiplier on the harmonic component when either track's stored key is
+# «dudosa» (audio/key_estimate.py: it equals neither essentia estimate). Three
+# quarters, because Mixed In Key matched both detectors on only 76.4 % of tracks
+# where they agreed (and its maker reports 77 % on GiantSteps+): about one key in
+# four is in question, and nobody knows which detector is right, so the pair keeps
+# most of its credit, is never rejected, and the DJ gets a warning to listen.
+KEY_DOUBT_HARMONIC_FACTOR = 0.75
 
 
 def normalized_bpm_pair(left_bpm: float, right_bpm: float) -> tuple[float, float]:

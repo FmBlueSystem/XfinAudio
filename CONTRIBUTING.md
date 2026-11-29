@@ -47,7 +47,7 @@ Do not expand scope without explicit discussion. Required boundaries:
 
 - No audio mutation outside documented loudness tag writing. Metadata scanning remains read-only. The loudness setting is enabled by default and gates both analysis and automatic tag writing; it writes loudness only into its own tag and never changes comment or description fields. There is no separate tag-write switch.
 - No live Serato database V2 mutation.
-- No DSP, audio rendering, mixing, time-stretching, pitch-shifting, waveform analysis, key detection, BPM detection, beat tracking, or cue/phrase detection.
+- No DSP, audio rendering, mixing, time-stretching, pitch-shifting, waveform analysis, BPM detection, beat tracking, or cue/phrase detection. One narrow exception: the advisory key cross-check (essentia), which never replaces, overrides, or writes the Mixed In Key key; it only warns and lowers harmonic confidence (see `docs/key-doubt-warning.md`). No other key detection.
 - App writes must stay limited to app-owned database, settings, and export files.
 - Serato crate writes must stay behind the documented explicit safe export/backup/validation flow.
 - Do not create release artifacts, signing claims, notarization claims, or DMG completion claims in normal development changes.

@@ -4,7 +4,7 @@ _by **BlueSystemAudio**_
 
 XfinAudio is a GPL-3.0-only desktop DJ playlist assistant for DJs who already organize tracks in tools like Mixed In Key and Serato DJ Pro, but need a faster, safer, explainable way to turn a large metadata-rich library into playable playlist candidates.
 
-It does not mix audio or detect BPM/key, and it does not replace DJ judgment. It is a local desktop decision-support tool: it reads metadata, persists a searchable library, recommends musically coherent track sequences, explains every transition, and exports safe Serato crate worklists that help the DJ prepare, validate, and improve the library.
+It does not mix audio or detect BPM, it always keeps the Mixed In Key key (its only key analysis is an advisory key cross-check that warns when a key looks doubtful), and it does not replace DJ judgment. It is a local desktop decision-support tool: it reads metadata, persists a searchable library, recommends musically coherent track sequences, explains every transition, and exports safe Serato crate worklists that help the DJ prepare, validate, and improve the library.
 
 **2.41.0 is an unreleased beta/source candidate.** It adds AI-guided playlist improvement, removes the legacy Qt package, auto-detects the Serato destination folder during crate export, hardens the desktop shell (core supervision, support logs, a backup before schema migrations), finds the Serato folder on its own, picks the opening track with a search box, chooses the preferred genre from a compatible-first list, shows when each operation is running, done, cancelled or failed, exports a set as a Serato crate tree — «Dividir en tramos» on the export options screen writes one parent crate with every track plus one child crate per N tracks, in a single all-or-nothing confirmation, while a one-click quick export still writes the single crate — keeps every crate it writes under the one **XfinAudio** parent crate in Serato, so a saved playlist or a name typed on the options screen becomes **XfinAudio › 22 nov** while a crate the DJ already keeps at the Serato root is never moved, renamed or replaced, opens **Opciones de exportación** directly from the review screen and from each saved playlist card instead of only from the notice a quick export leaves, and verifies the source tracks once per confirmed export instead of before every crate, so a five-crate tree no longer reloads the source 29 times and a single crate no longer reloads it 9 times, offers one action in the profiles area while the library reports «Cambios detectados», «Reescanear y completar perfiles», so a stale library no longer leaves profile completion blocked with no way forward, and states how many tracks are pending per analysis (espectral, bailabilidad, bordes) next to a measured remaining time such as «Faltan unas 3 h 20 min», and offers a third split choice in «Dividir en tramos», «Por fases de energía», which plans a crate tree by the set's own energy phases — the tracks' Mixed In Key energies, smoothed and split into Apertura, Subida, Pico and Cierre with at least two tracks each, children named `<n> <Fase> (<first>-<last>)` under the same XfinAudio parent naming — disables «Pistas por tramo» in that mode, lists the phase crates in the preview and the system confirmation, and says in Spanish why a set cannot be split, exporting it as the parent alone. Start with the [new desktop source guide](desktop-electron/README.md), [exact migration scope](desktop-electron/MIGRATION_SCOPE.md), and [2.41.0 changes / Cambios](docs/release-notes-v2.41.0.md), [2.7.0 record](docs/release-notes-v2.7.0.md), [2.6.0 record](docs/release-notes-v2.6.0.md), [2.5.0 record](docs/release-notes-v2.5.0.md) ([2.3.1 record](docs/release-notes-v2.3.1.md)). The Qt application has been removed in this cycle; its historical workflows below remain for reference only. New-app loudness writes require a scope preview and native confirmation; they are not the legacy automatic-write policy described below. AI remains off by default.
 
@@ -152,7 +152,7 @@ Important metadata fields:
 - Tags / subgenre / mood / DJ zone-style metadata
 - **Duration** (read automatically from file headers)
 
-XfinAudio does not detect BPM or key from waveforms. It reads the metadata that is already present.
+XfinAudio does not detect BPM from waveforms, and the key it uses is always the Mixed In Key key. It reads the metadata that is already present; the only audio analysis of key is the advisory key cross-check described in [`docs/key-doubt-warning.md`](docs/key-doubt-warning.md).
 
 ### 2. Scan the music folder
 
@@ -312,7 +312,7 @@ The intended loop:
 
 ### Metadata-first architecture
 
-XfinAudio is deliberately metadata-first. It avoids expensive or legally sensitive audio DSP scope and focuses on fields DJs already manage.
+XfinAudio is deliberately metadata-first. It avoids expensive or legally sensitive audio DSP scope and focuses on fields DJs already manage. The single exception is the advisory key cross-check (essentia), which never replaces, overrides, or writes the Mixed In Key key; it only warns and lowers harmonic confidence (see [`docs/key-doubt-warning.md`](docs/key-doubt-warning.md)).
 
 It reads:
 
@@ -387,6 +387,10 @@ python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" [--
 ```
 
 It shows both BPM values, the ratio, Serato's marker count and the file path. It opens the database read-only and writes no tag into music files; the only file it writes is the CSV named by `--output`. See `docs/bpm-variable-and-review.md`.
+
+### Doubtful keys («Tonalidad dudosa»)
+
+The Mixed In Key key stays the authoritative key. As an advisory cross-check, the background profile job («Completar / reintentar perfiles») also estimates each track's key with essentia `KeyExtractor` (profiles `edma` and `bgate`), one track at a time, about 1 s per track, reading the audio only. A key is «dudosa» when the stored key equals neither estimate; unanalysed tracks are never doubtful. The library, the list editor and the opening-track picker then show «Tonalidad dudosa: otro detector dice 9A» next to the key. In recommendations a pair with a doubtful key keeps 75% of its harmonic score, is never rejected and carries a warning. See `docs/key-doubt-warning.md`.
 
 ### Strategy profiles
 
@@ -647,7 +651,8 @@ XfinAudio has these write boundaries:
 
 - It does not mutate audio files outside loudness tag writing. Default-enabled loudness analysis also writes its own loudness tag, never comment or description fields; there is no separate write switch.
 - It does not render, mix, time-stretch, pitch-shift, or analyze waveforms.
-- It does not perform key detection, BPM detection, beat tracking, or cue/phrase detection.
+- It does not perform BPM detection, beat tracking, or cue/phrase detection.
+- Its only key analysis is the advisory key cross-check (essentia), which never replaces, overrides, or writes the Mixed In Key key; it only warns and lowers harmonic confidence (see [`docs/key-doubt-warning.md`](docs/key-doubt-warning.md)). No other key detection is in scope.
 - It does not mutate live Serato database V2 files.
 - Other writes are limited to app-owned database, settings, and export files, plus explicit user-requested exports.
 - Serato crate writes are only through the explicit safe export/backup/validation flow documented in the project.
@@ -857,7 +862,7 @@ Campos importantes:
 - Tags / subgénero / mood / metadata tipo DJ zone
 - **Duración** (leída automáticamente desde los headers del archivo)
 
-XfinAudio no detecta BPM ni key desde la forma de onda. Lee metadata que ya existe.
+XfinAudio no detecta BPM desde la forma de onda y siempre usa la tonalidad de Mixed In Key. Lee metadata que ya existe; el único análisis de tonalidad sobre el audio es el control de tonalidad orientativo descrito en [`docs/key-doubt-warning.md`](docs/key-doubt-warning.md).
 
 ### 2. Escanear la carpeta de música
 
@@ -1022,7 +1027,7 @@ Loop esperado:
 
 ### Arquitectura metadata-first
 
-XfinAudio es deliberadamente metadata-first. Evita meterse en DSP/audio analysis caro, lento o fuera de alcance legal, y se concentra en los campos que los DJs ya administran.
+XfinAudio es deliberadamente metadata-first. Evita meterse en DSP/audio analysis caro, lento o fuera de alcance legal, y se concentra en los campos que los DJs ya administran. La única excepción es el control de tonalidad orientativo (essentia), que nunca reemplaza, corrige ni escribe la tonalidad de Mixed In Key: solo avisa y baja la confianza armónica (ver [`docs/key-doubt-warning.md`](docs/key-doubt-warning.md)).
 
 Lee:
 
@@ -1097,6 +1102,10 @@ python -m xfinaudio.headless.bpm_review --data-dir "<carpeta de datos de XfinAud
 ```
 
 Muestra los dos BPM, la proporción, la cantidad de marcadores de Serato y la ruta del archivo. Abre la base de datos solo para leer y no escribe etiquetas en los archivos de música; el único archivo que escribe es el CSV indicado con `--output`. Ver `docs/bpm-variable-and-review.md`.
+
+### Tonalidad dudosa
+
+La tonalidad de Mixed In Key sigue siendo la que vale. Como control aparte, el análisis de perfiles en segundo plano («Completar / reintentar perfiles») también calcula la tonalidad de cada tema con essentia `KeyExtractor` (perfiles `edma` y `bgate`), un tema por vez, alrededor de 1 s por tema, solo leyendo el audio. Una tonalidad es «dudosa» cuando la guardada no coincide con ninguno de los dos cálculos; un tema sin analizar nunca es dudoso. La biblioteca, el editor de listas y el buscador del tema de apertura muestran entonces «Tonalidad dudosa: otro detector dice 9A» junto a la tonalidad. En las recomendaciones, un par con una tonalidad dudosa conserva el 75% de su puntaje armónico, nunca se descarta y lleva un aviso. Ver `docs/key-doubt-warning.md`.
 
 ### Perfiles de estrategia
 
@@ -1357,7 +1366,8 @@ XfinAudio tiene estos límites de escritura:
 
 - No modifica archivos de audio fuera de la escritura de tags de loudness. El ajuste, activado por defecto, controla análisis y escritura: la sonoridad se guarda en su propia etiqueta y los campos de comentario y descripción nunca cambian; no hay interruptor separado de escritura.
 - No renderiza, mezcla, time-stretchea, pitch-shiftea ni analiza waveforms.
-- No hace key detection, BPM detection, beat tracking ni cue/phrase detection.
+- No hace BPM detection, beat tracking ni cue/phrase detection.
+- Su único análisis de tonalidad es el control de tonalidad orientativo (essentia), que nunca reemplaza, corrige ni escribe la tonalidad de Mixed In Key: solo avisa y baja la confianza armónica (ver [`docs/key-doubt-warning.md`](docs/key-doubt-warning.md)). Ninguna otra detección de tonalidad entra en el alcance.
 - No modifica live Serato database V2 files.
 - Las demás escrituras se limitan a base, settings y archivos de export propios, además de exportaciones solicitadas explícitamente.
 - Los Serato crate writes pasan únicamente por el explicit safe export/backup/validation flow documentado.

@@ -13,8 +13,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from xfinaudio.audio.analyzer import LibrosaDanceabilityAnalyzer, LibrosaEdgeSpectralAnalyzer, LibrosaSpectralAnalyzer
+from xfinaudio.audio.analyzer import (
+    EssentiaKeyAnalyzer,
+    LibrosaDanceabilityAnalyzer,
+    LibrosaEdgeSpectralAnalyzer,
+    LibrosaSpectralAnalyzer,
+)
 from xfinaudio.audio.danceability import CURRENT_DANCEABILITY_VERSION
+from xfinaudio.audio.key_estimate import CURRENT_KEY_ESTIMATE_VERSION
 from xfinaudio.audio.spectral_profile import (
     CURRENT_ANALYSIS_VERSION,
     CURRENT_EDGE_ANALYSIS_VERSION,
@@ -40,7 +46,11 @@ STAGES = (
     ("spectral", "spectral_profile", CURRENT_ANALYSIS_VERSION, LibrosaSpectralAnalyzer),
     ("danceability", "danceability_profile", CURRENT_DANCEABILITY_VERSION, LibrosaDanceabilityAnalyzer),
     ("edge", "edge_spectral_profile", CURRENT_EDGE_ANALYSIS_VERSION, LibrosaEdgeSpectralAnalyzer),
+    # Second-opinion key (essentia edma + bgate) for the «Tonalidad dudosa» warning.
+    ("key", "key_estimate", CURRENT_KEY_ESTIMATE_VERSION, EssentiaKeyAnalyzer),
 )
+# essentia decodes the whole file (~1.06 s per track), so its stage runs one track at a time.
+SERIAL_STAGES = frozenset({"key"})
 # A tag write keeps the recording's duration; this is the tolerance the library allows.
 MAX_TAG_WRITE_DURATION_DELTA = 2.0
 
@@ -53,7 +63,13 @@ def _clock() -> float:
 def dependencies_available() -> bool:
     """Probe lazy librosa modules only when requested work actually needs them."""
     try:
-        for module in ("librosa.core.audio", "librosa.feature.spectral", "librosa.onset", "librosa.decompose"):
+        for module in (
+            "librosa.core.audio",
+            "librosa.feature.spectral",
+            "librosa.onset",
+            "librosa.decompose",
+            "essentia.standard",
+        ):
             importlib.import_module(module)
         return True
     except Exception:
@@ -187,7 +203,7 @@ class ProfileCompletion:
 
     def status(self) -> dict[str, Any]:
         records = self.backend._records()
-        counts = [sum(getattr(record, field) is not None for record in records) for _, field, _, _ in STAGES]
+        counts = {stage: sum(getattr(record, field) is not None for record in records) for stage, field, _, _ in STAGES}
         # Tracks whose stored duration is under the edge minimum have no edge stage at all.
         edge_not_applicable = {
             record.path
@@ -209,12 +225,9 @@ class ProfileCompletion:
             "state": state,
             "totalTracks": len(records),
             "readyCount": ready,
-            "spectralReadyCount": counts[0],
-            "danceabilityReadyCount": counts[1],
-            "edgeReadyCount": counts[2],
-            "spectralPendingCount": pending["spectral"],
-            "danceabilityPendingCount": pending["danceability"],
-            "edgePendingCount": pending["edge"],
+            # spectral, danceability, edge and key: ready + pending per analysis.
+            **{f"{stage}ReadyCount": count for stage, count in counts.items()},
+            **{f"{stage}PendingCount": count for stage, count in pending.items()},
             "edgeNotApplicableCount": len(edge_not_applicable),
             "pendingCount": len(records) - ready,
             "failedCount": len(failed),
@@ -293,14 +306,14 @@ class ProfileCompletion:
 
                     progress(done, ready, failed)
                     analyzer = adapter()
+                    batch = 1 if stage in SERIAL_STAGES else self.max_workers
                     # Bounded batches avoid submitting an entire large library;
                     # a cancelled job drains only the current at-most-two calls.
-                    for offset in range(0, len(paths), self.max_workers):
+                    for offset in range(0, len(paths), batch):
                         if token.is_cancelled:
                             break
                         futures = [
-                            pool.submit(self._analyze, analyzer, path)
-                            for path in paths[offset : offset + self.max_workers]
+                            pool.submit(self._analyze, analyzer, path) for path in paths[offset : offset + batch]
                         ]
                         for future in futures:
                             path, identity, profile = future.result()

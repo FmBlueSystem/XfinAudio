@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from xfinaudio.audio.danceability import DanceabilityProfile, analyze_danceability
+from xfinaudio.audio.key_estimate import KeyEstimate, analyze_key_estimate
 from xfinaudio.audio.spectral_profile import (
     EdgeSpectralProfile,
     SpectralProfile,
@@ -90,3 +91,19 @@ __all__ = [
     "SpectralAnalyzer",
     "TonalAnalyzer",
 ]
+
+
+class KeyEstimateAnalyzer(Protocol):
+    """Contract for a read-only second-opinion key estimate."""
+
+    def analyze(self, path: Path) -> KeyEstimate | None:
+        """Return the ``edma`` and ``bgate`` estimates without mutating the source file."""
+        ...
+
+
+@dataclass(frozen=True)
+class EssentiaKeyAnalyzer:
+    """Default adapter for the essentia ``KeyExtractor`` estimate."""
+
+    def analyze(self, path: Path) -> KeyEstimate | None:
+        return analyze_key_estimate(path)

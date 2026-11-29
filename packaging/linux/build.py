@@ -229,6 +229,9 @@ def freeze_command(root: Path, output: Path, ffmpeg: Path) -> list[str]:
             command.extend(["--hidden-import", f"scipy._external.array_api_compat.numpy.{module}"])
     if "librosa" in packages:
         command.extend(["--collect-all", "librosa"])
+    if "essentia" in packages:
+        # Imported lazily by audio/key_estimate.py; carries _essentia and its vendored .dylibs/.libs.
+        command.extend(["--collect-all", "essentia"])
     for package in sorted(packages | {"pyinstaller"}):
         command.extend(["--copy-metadata", package])
     for source, target, _ in python_notices():

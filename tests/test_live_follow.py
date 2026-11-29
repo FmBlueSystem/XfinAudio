@@ -589,6 +589,8 @@ def test_suggestions_are_scored_best_first_capped_at_ten_and_carry_no_path(tmp_p
             "bpm",
             "bpmVariable",
             "key",
+            "keyDoubtful",
+            "keyEstimate",
             "energy",
             "duration",
             "genre",

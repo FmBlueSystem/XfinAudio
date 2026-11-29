@@ -19,12 +19,15 @@ MAX_TRACKS, MAX_PLAYLISTS, MAX_REFERENCES = 100000, 5000, 250000
 AUDIO_COLUMNS = {"audio_format", "audio_codec", "bitrate_kbps", "bitrate_mode"}
 # Schema v8 Serato beatgrid facts; older sources lack them and import as fixed tempo.
 TEMPO_COLUMNS = {"tempo_variable", "tempo_marker_count", "serato_bpm"}
+# Schema v9 essentia key estimate; older sources import as not analysed.
+KEY_COLUMNS = {"key_estimate_json"}
 PROFILE_FIELDS = (
     "spectral_profile",
     "danceability_profile",
     "edge_spectral_profile",
     "tonal_profile",
     "loudness_profile",
+    "key_estimate",
 )
 
 
@@ -66,6 +69,7 @@ def validate_schema(
                 (AUDIO_COLUMNS if source_version < 7 else set())
                 | ({"tonal_profile_json"} if source_version < 6 else set())
                 | (TEMPO_COLUMNS if source_version < 8 else set())
+                | (KEY_COLUMNS if source_version < 9 else set())
             )
             # Additive migrations append columns. Verify definitions by name, not physical order.
             if {row[1]: row[2:] for row in columns} != {row[1]: row[2:] for row in expected if row[1] not in absent}:
@@ -103,12 +107,12 @@ def rebuild_tracks(content: bytes | None) -> tuple[bytes, int, int]:
         rows, cached = [], 0
         if content is not None:
             with memory_database(content) as source:
-                validate_schema(source, target, {"tracks"}, (5, 6, 7, 8))
+                validate_schema(source, target, {"tracks"}, (5, 6, 7, 8, 9))
                 rows = bounded_rows(source, "tracks", MAX_TRACKS)
                 for row in rows:
                     valid_path(row["path"])
                     values = {
-                        **dict.fromkeys(AUDIO_COLUMNS | TEMPO_COLUMNS | {"tonal_profile_json"}),
+                        **dict.fromkeys(AUDIO_COLUMNS | TEMPO_COLUMNS | KEY_COLUMNS | {"tonal_profile_json"}),
                         "tempo_variable": 0,
                         **dict(row),
                     }
