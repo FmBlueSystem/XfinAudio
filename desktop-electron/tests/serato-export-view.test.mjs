@@ -223,8 +223,8 @@ test('the disabled «Pistas por tramo» field also looks disabled in the dark th
   const css = await readFile(new URL('../renderer/styles.css', import.meta.url), 'utf8');
   const rule = /#serato-export-split-size:disabled\s*\{([^}]*)\}/.exec(css);
   assert.ok(rule, 'author input colours beat the browser default, so the field must be styled disabled or it still looks editable');
-  assert.match(rule[1], /color:\s*#6d7885/, 'a disabled field uses the muted text colour the app already uses for disabled buttons');
-  assert.match(rule[1], /background:\s*#101216/);
+  assert.match(rule[1], /color:\s*var\(--text-disabled\)/, 'a disabled field uses the muted text colour the app already uses for disabled buttons');
+  assert.match(rule[1], /background:\s*var\(--bg\)/);
   assert.match(rule[1], /cursor:\s*not-allowed/);
 });
 test('a phases preview lists its phase crates like segments and explains a set it cannot split (S4, S5)', () => {
