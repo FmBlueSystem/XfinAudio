@@ -747,15 +747,20 @@ class TrackRepository:
             for row in connection.execute(
                 "SELECT path, stage, file_identity_json, failed_runs FROM profile_decode_failures ORDER BY path, stage"
             ):
+                runs = row["failed_runs"]
                 try:
                     identity = _identity_from_json(row["file_identity_json"])
-                except (TypeError, ValueError):
+                    if type(runs) is not int or runs <= 0:
+                        raise ValueError("A failed run count is a positive integer")
+                except (TypeError, ValueError, RecursionError):
+                    # A malformed row is skipped, never allowed to stop loading the others.
+                    LOGGER.warning("Skipping an unreadable profile decode failure row for %s", row["path"])
                     continue
                 known, stages = result.get(row["path"], (identity, {}))
                 if known != identity:
                     # Rows for one path always share one identity; a mismatch is unreadable state.
                     continue
-                result[row["path"]] = (identity, {**stages, row["stage"]: int(row["failed_runs"])})
+                result[row["path"]] = (identity, {**stages, row["stage"]: runs})
         return result
 
     def record_decode_failure(self, path: str, stage: str, identity: tuple[object, ...]) -> int:

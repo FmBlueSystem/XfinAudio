@@ -496,3 +496,28 @@ def test_the_marker_table_migration_runs_on_an_old_and_on_an_already_migrated_da
         assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     # An additive table needs no version bump, so no pre-migration copy is written.
     assert list(tmp_path.glob("*.bak")) == []
+
+
+def test_a_malformed_stored_marker_row_never_stops_the_backend_from_starting(tmp_path: Path) -> None:
+    from xfinaudio.headless.backend import HeadlessBackend
+
+    data = tmp_path / "data"
+    data.mkdir()
+    music = tmp_path / "music"
+    music.mkdir()
+    track = music / "a.flac"
+    track.write_bytes(b"fLaC")
+    repository = TrackRepository(data / "tracks.db")
+    repository.record_decode_failure("/m/ok.flac", "edge", ((1, 2), 3, 4, 5, 6, 7))
+    with sqlite3.connect(data / "tracks.db") as connection:
+        connection.execute("INSERT INTO tracks (path, metadata_status) VALUES (?, 'complete')", (str(track),))
+        # A non-integer run count for a real library track: unreadable, so it must be skipped.
+        connection.execute(
+            "INSERT INTO profile_decode_failures VALUES (?, 'edge', '[[1, 2], 3, 4, 5, 6, 7]', 'abc')", (str(track),)
+        )
+
+    backend = HeadlessBackend(data)
+
+    # Only the readable row is loaded; the malformed one is skipped instead of failing startup.
+    assert backend.profiles.decode_failures == {"/m/ok.flac": (((1, 2), 3, 4, 5, 6, 7), {"edge": 1})}
+    assert backend.profiles.status()["unanalyzableCount"] == 0
