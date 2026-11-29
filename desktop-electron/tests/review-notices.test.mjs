@@ -90,10 +90,14 @@ for (const [english, spanish] of notices) {
 test('a notice that matches no pattern is shown unchanged', () => {
   for (const message of [
     'Some future English notice nobody translated yet',
-    'Cambios espectrales: red→blue (2 veces)',
     'Se descartaron 2 pista(s) generada(s) porque el salto entre BPM vecinos superó el 3.0%',
     'Tonalidad Camelot inválida',
   ]) assert.equal(localizeReviewNotice(message), message);
+});
+// S11 changed this line on purpose: the spectral summary used to pass through unchanged and now
+// reads as plain Spanish (its raw codes are shown under «más detalle» by the review).
+test('the spectral changes summary is shown in plain Spanish', () => {
+  assert.equal(localizeReviewNotice('Cambios espectrales: red→blue (2 veces)'), 'El color del sonido cambia 2 veces en la lista: 2 veces de rojo a azul (rojo: graves, azul: agudos).');
 });
 
 test('Spanish notices and published numbers survive localization unchanged', () => {

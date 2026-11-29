@@ -23,3 +23,5 @@ const labels: Record<string, StrategyLabel> = {
 export function localizeStrategy(strategy: { name: string; displayName: string; description: string }): StrategyLabel {
   return labels[strategy.name] ?? { label: strategy.displayName, description: strategy.description };
 }
+/** The Spanish name of a known strategy id; any other id is shown as it is. */
+export function strategyLabel(name: string): string { return labels[name]?.label ?? name; }

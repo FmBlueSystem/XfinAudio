@@ -9,6 +9,8 @@ import { nextActiveIndex } from './track-search.js';
 export interface GenrePickerHost {
   canAct(): boolean;
   catalog(input: GenreRequest): Promise<GenreCatalog>;
+  /** S7: the form reads the loaded catalog and the opening track it was seeded with. */
+  loaded?(catalog: GenreCatalog, seedId: string): void;
 }
 export interface GenrePickerView { sync(): void; }
 
@@ -126,10 +128,14 @@ export function createGenrePickerView(host: GenrePickerHost): GenrePickerView {
       catalog = validateGenreCatalog(await host.catalog(request));
       loadedSeed = currentSeed; loadedGenre = currentGenre;
       renderSelection();
+      host.loaded?.(catalog, currentSeed);
     } catch {
       catalog = null; loadedSeed = currentSeed; loadedGenre = currentGenre;
       renderSelection(); close(); announce(GENRE_LOAD_FAILED);
     } finally { loading = false; }
+    // A seed or genre change while this request was pending was skipped above: ask again
+    // for the current one instead of leaving the stale catalog in place.
+    if ((seedId() !== currentSeed || storedGenre() !== currentGenre) && host.canAct()) { void load(); return; }
     if (open && catalog) renderOptions(input.value);
   };
   const show = (): void => {

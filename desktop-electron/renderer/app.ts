@@ -1,5 +1,10 @@
-import {prepSummaries,localizeReviewNotice,prepErrorField,revealControl,workflowStep,ToolOrigins} from './workflow.js';
-import {localizeStrategy} from './strategy-labels.js';
+import {prepSummaries,localizeReviewNotice,prepErrorField,revealControl,spectralNotice,workflowStep,ToolOrigins} from './workflow.js';
+import {localizeStrategy,strategyLabel} from './strategy-labels.js';
+import {GENERATE_RETRY,PREP_VARIANT_COUNT,REMEMBERED_NAME_CLEAR,eraPrompt,generateFailedLine,generatingLine,genreFitLine,openingGenreLine,rememberedNameLine} from './prep-guidance.js';
+import type {GenreFit} from './prep-guidance.js';
+import {genreFit} from './genre-picker.js';
+import type {GenreCatalog} from './genre-picker.js';
+import type {OperationStage} from './operation-status.js';
 import {pendingReviewChecks,transitionQuality,transitionScoresOf} from './review-facts.js';
 import { SHORT_LIST_NO_CANDIDATES, SHORT_LIST_WITHOUT_GENRE, alternativeLabel, extendLabel, extendedLine, isShortListWarning, largerAlternative, shortListGenre, shortListOf, shortListTitle } from './short-list-notice.js';
 import type { ShortListFact } from './short-list-notice.js';
@@ -121,10 +126,20 @@ if (typeof document.addEventListener === 'function') document.addEventListener('
 // changed always wins over that memory.
 let prepFormEdited = false;
 let rememberedStrategy: string | null = null;
+// S7: the genre catalog the picker last loaded, with the opening track it was seeded with.
+let seededGenres: { catalog: GenreCatalog; seedId: string } | null = null;
+// S8: the opening track whose decade question the user already answered (never asked twice).
+let eraAnsweredFor = '';
+let eraOpenedFor = '';
+// S9: the non-empty name a previous session left in the form, until the user clears or edits it.
+let rememberedName = '';
+// S10: the visible progress line under «Generar lista» while one generation runs.
+let prepProgress: { started: number; stage: OperationStage | null; timer: ReturnType<typeof setInterval> | null } | null = null;
 // The opening track is chosen with a searchable combobox. The picker keeps the selected
 // opaque id in #prep-start, so PrepFields, its validations and startTrackId are unchanged.
 const trackSearch = createTrackSearchView({
-  changed: () => { prepFormEdited = true; renderPrepSummaries(); element('prep-validation').hidden = true; syncAiContext(); },
+  // A new opening track also asks the genre picker for its catalog (S7 compatibility line).
+  changed: () => { prepFormEdited = true; renderPrepSummaries(); renderPrepSettings(); element('prep-validation').hidden = true; syncAiContext(); },
 });
 // Closing, required and excluded tracks are chosen with the same searchable picker as the
 // opening track. Each picker writes only into its existing select, so the generate request,
@@ -504,8 +519,70 @@ function prepFields(): PrepFields {
   const value = (id: string): string => element<HTMLInputElement | HTMLSelectElement>(`prep-${id}`).value;
   return { name: value('name'), count: value('count'), strategy: value('strategy'), minutes: value('minutes'), role: value('role'), genre: value('genre'), start: value('start'), end: value('end'), required: selectedPrepValues('required'), excluded: selectedPrepValues('excluded'), yearMin: value('year-min'), yearMax: value('year-max') };
 }
+/** The Spanish strategy name the picker shows, so the summary never prints an internal id. */
+function prepStrategyLabel(name: string): string {
+  const strategy = strategies.find((item) => item.name === name);
+  return strategy ? localizeStrategy(strategy).label : strategyLabel(name);
+}
+/** S7–S9: what the form says about the opening track and the remembered name. */
+function renderPrepGuidance(): void {
+  const fields = prepFields();
+  const opening = fields.start ? library.find((track) => track.id === fields.start) ?? null : null;
+  const genreLine = element('prep-opening-genre');
+  genreLine.hidden = !opening; genreLine.textContent = opening ? openingGenreLine(opening.genre) : '';
+  const fit: GenreFit = opening && seededGenres?.seedId === opening.id ? genreFit(seededGenres.catalog, fields.genre) : null;
+  const fitText = opening ? genreFitLine(opening.genre ?? '', fields.genre, fit) : '';
+  const fitLine = element('prep-genre-fit'); fitLine.hidden = !fitText; fitLine.textContent = fitText;
+  const prompt = opening && opening.id !== eraAnsweredFor ? eraPrompt(opening.year, fields.yearMin ?? '', fields.yearMax ?? '') : null;
+  const era = element('prep-era-choice'); era.hidden = !prompt;
+  element('prep-era-question').textContent = prompt?.question ?? '';
+  element('prep-era-actions').replaceChildren(...(prompt?.choices ?? []).map((choice) => {
+    const button = make('button', choice.label, 'button subtle'); button.type = 'button';
+    // Like every form control, the answer waits while an operation runs or the core is gone.
+    button.dataset.mutation = ''; button.disabled = gate.busy || !coreAvailable;
+    button.addEventListener('click', () => {
+      if (gate.busy || !coreAvailable) return;
+      // Only this answer changes the period: the opening track never changes it on its own.
+      eraAnsweredFor = opening?.id ?? '';
+      element<HTMLInputElement>('prep-year-min').value = choice.yearMin;
+      element<HTMLInputElement>('prep-year-max').value = choice.yearMax;
+      element('prep-year-min').dispatchEvent(new Event('input'));
+    });
+    return button;
+  }));
+  // The question lives under «Afinar selección»: open it once so the question is seen.
+  if (prompt && opening && eraOpenedFor !== opening.id) { eraOpenedFor = opening.id; (element('prep-advanced') as HTMLDetailsElement).open = true; }
+  const remembered = Boolean(rememberedName) && fields.name.trim() === rememberedName;
+  element('prep-name-remembered').hidden = !remembered;
+  element('prep-name-remembered-text').textContent = remembered ? rememberedNameLine(rememberedName) : '';
+  element('prep-name-clear').textContent = REMEMBERED_NAME_CLEAR;
+}
+function renderPrepProgress(): void {
+  const line = element('prep-progress');
+  line.hidden = !prepProgress;
+  line.textContent = prepProgress ? generatingLine(PREP_VARIANT_COUNT, (Date.now() - prepProgress.started) / 1000, prepProgress.stage) : '';
+}
+function startPrepProgress(): void {
+  stopPrepProgress();
+  element('prep-generate-error').hidden = true;
+  const timer = setInterval(renderPrepProgress, 1000);
+  // A ticking line must never keep a headless test process alive.
+  (timer as unknown as { unref?: () => void }).unref?.();
+  prepProgress = { started: Date.now(), stage: null, timer };
+  renderPrepProgress();
+}
+function stopPrepProgress(): void {
+  if (prepProgress?.timer) clearInterval(prepProgress.timer);
+  prepProgress = null; renderPrepProgress();
+}
+function showPrepFailure(error: unknown): void {
+  element('prep-generate-error-text').textContent = generateFailedLine(userErrorMessage(error));
+  element('prep-generate-retry').textContent = GENERATE_RETRY;
+  element('prep-generate-error').hidden = false;
+}
 function renderPrepSummaries(): void {
-  const fields=prepFields();const summaries=prepSummaries(fields, prepSettingsDirty);
+  renderPrepGuidance();
+  const fields=prepFields();const summaries=prepSummaries(fields, prepSettingsDirty, prepStrategyLabel);
   element('prep-count-unit').textContent=fields.minutes.trim()?'pistas como máximo':'pistas solicitadas';
   element('prep-sizing-summary').textContent=summaries.size;
   element('prep-options-summary').textContent=summaries.music;
@@ -523,6 +600,7 @@ function restorePrepForm(form: PrepFormSnapshot): void {
   if (prepFormEdited) return;
   const scalar = (id: string, value: string | null): void => { if (value !== null) element<HTMLInputElement | HTMLSelectElement>(`prep-${id}`).value = value; };
   scalar('name', form.name);
+  rememberedName = form.name?.trim() ?? '';
   scalar('count', form.targetTrackCount === null ? null : String(form.targetTrackCount));
   scalar('minutes', form.targetMinutes === null ? null : String(form.targetMinutes));
   scalar('role', form.slotRole);
@@ -706,7 +784,7 @@ if(prepSettingsAvailable()){
     changed:()=>{prepSettingsDirty=prepSettings?.dirty??false;renderPrepSettings();syncDraftDirty();},saved:()=>{invalidateAiSource();invalidatePrep();},
     perform:(label,task,apply,failure)=>perform('prep-settings',label,task,value=>{apply(value);showStatus('Ajustes de preparación guardados', 'Se aplican a la próxima generación de listas.');},false,failure),
   });
-  renderPrepSettings=createPrepSettingsView(element('prep-settings-container'),prepSettings,{canAct:()=>coreAvailable&&!gate.busy});
+  renderPrepSettings=createPrepSettingsView(element('prep-settings-container'),prepSettings,{canAct:()=>coreAvailable&&!gate.busy,genresLoaded:(catalog,seedId)=>{seededGenres={catalog,seedId};renderPrepGuidance();}});
 }
 const legacyCanAct=():boolean=>coreAvailable&&!gate.busy&&!editorDirty&&!preferencesDirty&&!profileSettingsDirty&&!prepSettingsDirty&&!loudnessDirty&&!aiDirty;
 if(['previewLegacyImport','applyLegacyImport','discardLegacyImport'].every(key=>typeof api?.[key as keyof AppApi]==='function')){
@@ -924,6 +1002,7 @@ function syncControls(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-mutation]').forEach((button) => { button.disabled = gate.busy || !coreAvailable; });
   document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-prep-control]').forEach((control) => { control.disabled = gate.busy || !coreAvailable; });
   element<HTMLSelectElement>('prep-strategy').disabled = gate.busy || !coreAvailable || !catalogLoaded;
+  element<HTMLButtonElement>('prep-name-clear').disabled = gate.busy || !coreAvailable;
   element<HTMLButtonElement>('export-library-worklist').disabled=gate.busy||!coreAvailable||!libraryWorklist||libraryStatus?.changeState==='changed';
   // Tracks the pool will skip are named before generating; two complete tracks are the hard floor.
   element<HTMLButtonElement>('generate-prep').disabled = gate.busy || !coreAvailable || !renderLeftOutNotice(library).canGenerate;
@@ -957,7 +1036,7 @@ function syncControls(): void {
   renderLive();
   renderLiveFollow();
   renderPreferences();
-  renderProfileSettings();renderProfiles();renderGeneratedReview();renderPrepSettings();renderLegacyImport();offline?.sync();
+  renderProfileSettings();renderProfiles();renderGeneratedReview();renderPrepSettings();renderPrepGuidance();renderLegacyImport();offline?.sync();
   renderLoudness();
   syncAiContext(); renderAi();
   renderLibraryStatus(libraryStatus);
@@ -1340,7 +1419,14 @@ function renderReview(): void {
     const notice = make('section', '', `review-notice ${category}`);
     notice.append(make('strong', category === 'blocker' ? 'Antes de guardar' : 'Ten en cuenta'));
     const list = make('ul');
-    for (const message of lines) list.append(make('li', localizeReviewNotice(message)));
+    for (const message of lines) {
+      // S11: the spectral line reads as plain Spanish; its raw colour codes wait under «más detalle».
+      const spectral = spectralNotice(message);
+      if (!spectral) { list.append(make('li', localizeReviewNotice(message))); continue; }
+      const item = make('li'); const detail = make('details');
+      detail.append(make('summary', 'más detalle'), make('p', spectral.detail));
+      item.append(make('span', spectral.plain), detail); list.append(item);
+    }
     notice.append(list);
     notices.append(notice);
   }
@@ -1648,6 +1734,18 @@ for (const id of ['name','count','strategy','minutes','role','genre','end','year
 });
 element('metadata-filter').addEventListener('change', renderLibrary);
 element('prep-strategy').addEventListener('change', renderStrategyHint);
+element('prep-name-clear').addEventListener('click', () => {
+  if (gate.busy || !coreAvailable) return;
+  rememberedName = '';
+  element<HTMLInputElement>('prep-name').value = '';
+  element('prep-name').dispatchEvent(new Event('input'));
+});
+// S10: «Reintentar» sends the same form again through the one generate path.
+element('prep-generate-retry').addEventListener('click', () => {
+  if (gate.busy || !coreAvailable) return;
+  element('prep-generate-error').hidden = true;
+  element('prep-form').dispatchEvent(new Event('submit', { cancelable: true }));
+});
 element('catalog-retry').addEventListener('click', () => { void loadCatalog(); });
 element('refresh-metadata').addEventListener('click', () => { void loadMetadata(); });
 element('refresh-playlists').addEventListener('click', () => { void loadPlaylists(); });
@@ -1674,6 +1772,7 @@ element('prep-form').addEventListener('submit', (event) => {
     invalidatePrep();
     // Enter inside the form starts the same operation as the button, so mark that button.
     operationTrigger = element('generate-prep');
+    startPrepProgress();
     void perform('prep', 'Preparando alternativas para tu sesión…', () => api.generatePrep(input), (result, currentRoute) => {
       review = result;
       discardGuard.reset(result.reviewId);
@@ -1685,7 +1784,7 @@ element('prep-form').addEventListener('submit', (event) => {
       renderReview();
       showStatus('Selección preparada', 'Compara las alternativas y revisa las pistas antes de guardar');
       if (currentRoute) navigate('review', false);
-    }, true);
+    }, true, showPrepFailure).finally(stopPrepProgress);
   });
 });
 element('start-live').addEventListener('click', () => {
@@ -1771,6 +1870,7 @@ function renderOperationProgress(event: { stage?: string; current?: number; tota
   // The engine reports «0–3 de 3» checkpoints, so the current step is the next one it builds.
   const steps = stepsOf(kind) ?? (kind === 'prep' && event.total ? { index: Math.min(event.total, (event.current ?? 0) + 1), total: event.total } : null);
   operationStatus.describe(label, kind === 'profiles' ? 'Análisis local de solo lectura' : event.message ?? '');
+  if (kind === 'prep' && prepProgress) { prepProgress.stage = { index: steps?.index, total: steps?.total, label: event.stage }; renderPrepProgress(); }
   operationStatus.stage({ ...steps, label: stageLabel, current: event.current, totalCount: event.total });
   operationStatus.progress(event.current ?? null, event.total);
 }

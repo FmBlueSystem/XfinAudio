@@ -1,10 +1,11 @@
 import type {PrepFields} from './model.js';
 
 /** Presentation only: all values still pass through buildPrepInput unchanged. */
-export function prepSummaries(fields: PrepFields, dirty: boolean): {size:string;music:string;tracks:string;saved:string} {
+export function prepSummaries(fields: PrepFields, dirty: boolean, label: (name: string) => string = (name) => name): {size:string;music:string;tracks:string;saved:string} {
   return {
     size: fields.minutes.trim() ? `${fields.minutes} minutos · hasta ${fields.count} pistas` : `${fields.count} pistas solicitadas · sin duración objetivo`,
-    music: [fields.strategy || 'Estrategia predeterminada', fields.genre.trim(), fields.end ? 'Con pista de cierre' : '', fields.name.trim()].filter(Boolean).join(' · '),
+    // S9: every part says what it is, and the strategy shows its Spanish name, not its id.
+    music: [`Estrategia: ${fields.strategy ? label(fields.strategy) : 'predeterminada'}`, fields.genre.trim() ? `Género: ${fields.genre.trim()}` : '', fields.end ? 'Con pista de cierre' : '', fields.name.trim() ? `Nombre: ${fields.name.trim()}` : ''].filter(Boolean).join(' · '),
     tracks: `${fields.required.length} obligatorias · ${fields.excluded.length} excluidas`,
     saved: `${dirty ? 'Cambios sin guardar' : 'Guardar o restaurar'} · solo género, obligatorias y excluidas`,
   };
@@ -88,7 +89,36 @@ const reviewNotices:[RegExp,(...parts:string[])=>string][]=[
   [/^(Start|End) track "(.+)" is incomplete or unavailable and will be ignored\.$/,(_,side,title)=>`La pista de ${side==='Start'?'apertura':'cierre'} «${title}» tiene datos incompletos o no está disponible; se ignorará.`],
   [/^(\d+) manually-ordered track\(s\) are incomplete or unavailable and will be ignored\.$/,(_,count)=>`${count} pista(s) del orden manual tienen datos incompletos o no están disponibles; se ignorarán.`],
 ];
+/** S11: the spectral colours the core names (audio/spectral_profile.py), in plain Spanish. */
+const spectralColours:Record<string,string>={RED:'rojo',GREEN:'verde',BLUE:'azul',MIXED:'mezclado'};
+/**
+ * What each colour means: the dominant band of the mel energy (audio/spectral_profile.py,
+ * _RED_MAX_HZ 250 Hz and _GREEN_MAX_HZ 2000 Hz); MIXED is no band above its threshold.
+ */
+const spectralMeanings:Record<string,string>={RED:'graves',GREEN:'medios',BLUE:'agudos',MIXED:'sin banda dominante'};
+const times=(count:number):string=>`${count} ${count===1?'vez':'veces'}`;
+/**
+ * «Cambios espectrales: MIXED→GREEN (1 vez), …» (playlist_service.py `_spectral_jump_warnings`)
+ * becomes one plain sentence; the raw codes stay available as detail.
+ */
+export function spectralNotice(message:string):{plain:string;detail:string}|null {
+  const match=/^Cambios espectrales: (.+)$/.exec(message);if(!match)return null;
+  const shifts:string[]=[];const seen:string[]=[];let total=0;
+  const colour=(raw:string):string=>{
+    const code=raw.toUpperCase();if(!(code in spectralColours))return 'otro color';
+    if(!seen.includes(code))seen.push(code);return spectralColours[code];
+  };
+  for(const part of match[1].split(/,\s*/)){
+    const shift=/^(\w+)→(\w+) \((\d+) (?:vez|veces)\)$/.exec(part.trim());if(!shift)return null;
+    const count=Number(shift[3]);total+=count;
+    shifts.push(`${times(count)} de ${colour(shift[1])} a ${colour(shift[2])}`);
+  }
+  const list=shifts.length>1?`${shifts.slice(0,-1).join(', ')} y ${shifts[shifts.length-1]}`:shifts[0];
+  const legend=seen.length?` (${seen.map((code)=>`${spectralColours[code]}: ${spectralMeanings[code]}`).join(', ')})`:'';
+  return {plain:`El color del sonido cambia ${times(total)} en la lista: ${list}${legend}.`,detail:message};
+}
 export function localizeReviewNotice(message:string):string {
+  const spectral=spectralNotice(message);if(spectral)return spectral.plain;
   for(const [pattern,translate] of reviewNotices){const match=pattern.exec(message);if(match)return translate(...match);}
   return message;
 }

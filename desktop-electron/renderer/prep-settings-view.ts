@@ -1,12 +1,13 @@
 import type { PrepSettingsController } from './prep-settings.js';
 import { createGenrePickerView } from './genre-picker-view.js';
 import type { GenrePickerView } from './genre-picker-view.js';
+import type { GenreCatalog } from './genre-picker.js';
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = ''): HTMLElementTagNameMap[K] => { const node = document.createElement(tag); node.textContent = text; return node; };
-export function createPrepSettingsView(root: HTMLElement, controller: PrepSettingsController, host: { canAct(): boolean }): () => void {
+export function createPrepSettingsView(root: HTMLElement, controller: PrepSettingsController, host: { canAct(): boolean; genresLoaded?(catalog: GenreCatalog, seedId: string): void }): () => void {
   // The genre picker sits next to the opening track, but its data path belongs to the same
   // Prep contract, so it is mounted here and kept in step by every settings render.
   let picker: GenrePickerView | null = null;
-  const genrePicker = (): GenrePickerView => (picker ??= createGenrePickerView({ canAct: () => host.canAct() && !controller.pending, catalog: (input) => controller.genres(input) }));
+  const genrePicker = (): GenrePickerView => (picker ??= createGenrePickerView({ canAct: () => host.canAct() && !controller.pending, catalog: (input) => controller.genres(input), loaded: (catalog, seedId) => host.genresLoaded?.(catalog, seedId) }));
   const section = make('section'); section.className = 'prep-advanced'; section.append(make('h3', 'Controles guardados'));
   const hint = make('p', 'Guarda las pistas obligatorias, exclusiones y género para la próxima apertura. Los cambios de esta sesión no se guardan automáticamente.'); hint.className = 'field-hint';
   const status = make('p'); status.id = 'prep-settings-status'; status.setAttribute('aria-live', 'polite');

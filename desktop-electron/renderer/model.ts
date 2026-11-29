@@ -19,6 +19,8 @@ export interface Track {
   energy: number | null;
   duration: number | null;
   genre?: string;
+  /** Release year the library knows; null or absent when unknown (S8). */
+  year?: number | null;
   audioFormat?: string | null;
   audioCodec?: string | null;
   bitrateKbps?: number | null;
