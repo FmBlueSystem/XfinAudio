@@ -23,7 +23,7 @@ from xfinaudio.recommendation.prep_copilot import DJSetIntent, build_prep_copilo
 from xfinaudio.recommendation.scoring import TransitionScoringConfig, score_transition
 from xfinaudio.recommendation.strategies import default_strategy_registry
 
-GOLDEN = json.loads((Path(__file__).parent / "fixtures" / "cohesion_zero_golden.json").read_text())
+GOLDEN = json.loads((Path(__file__).parent / "fixtures" / "cohesion_zero_golden.json").read_text(encoding="utf-8"))
 COHESION = 0.5
 PENALTY = "Penalización de color espectral aplicada"
 INTENT = DJSetIntent(name="cohesion", strategy="harmonic_journey", target_track_count=8)

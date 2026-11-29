@@ -59,6 +59,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 # Every crate of a tree is bounded like the source: the same 500 track references.
 MAX_CRATE_TRACK_REFERENCES = 500
+STALE_COHESION_MESSAGE = "La cohesión espectral cambió desde la vista previa; vuelve a previsualizar la exportación"
 # The three split choices the export screen offers; an absent one is today's contract.
 PreviewSplitMode = Literal["none", "every", "phases"]
 PREVIEW_SPLIT_MODES: tuple[str, ...] = ("none", "every", "phases")
@@ -445,6 +446,10 @@ class SeratoExporter:
             fresh = load_source(self.backend, preview.source.selector)
         except BackendError as error:
             raise BackendError("stale_source", "The source changed; preview the export again") from error
+        if fresh.spectral_cohesion != preview.source.spectral_cohesion:
+            # A saved set's readiness and warnings depend on the cohesion; the preview showed
+            # the ones assessed with the cohesion it was built with (S4).
+            raise BackendError("stale_source", STALE_COHESION_MESSAGE)
         if fresh.revision != preview.source.revision or fresh.readiness == "blocked":
             raise BackendError("stale_source", "The source changed; preview the export again")
         try:

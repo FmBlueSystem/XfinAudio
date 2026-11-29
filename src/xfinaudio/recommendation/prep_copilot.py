@@ -290,6 +290,18 @@ def _build_variant(
     )
 
 
+def intent_traces_an_arc(intent: DJSetIntent) -> bool:
+    """Return whether this set's arc moves, so its pools must spread across energy levels.
+
+    The slot role names the arc when set (it is forwarded as ``arc_strategy``), so it
+    wins over the strategy: ``same_genre`` + ``peak_time`` spreads, any strategy with a
+    held-level role (``chill``) keeps the similarity cut. The upstream candidate pool
+    and each variant's re-cut both decide through here, so neither can drop the
+    energy range the other keeps (T3/S6).
+    """
+    return traces_an_arc(intent.slot_role or intent.strategy)
+
+
 def _variant_pool_cut(intent: DJSetIntent) -> tuple[bool, int]:
     """Return ``(spread_energy, limit)`` for one variant's re-cut of its pool.
 
@@ -299,8 +311,7 @@ def _variant_pool_cut(intent: DJSetIntent) -> tuple[bool, int]:
     opening's pool kept 2 of its 75 E8+ tracks and peak_time came out flat at E7
     (T3/S6). A held level keeps the narrow similarity cut it always had.
     """
-    arc_name = intent.slot_role or intent.strategy
-    if not traces_an_arc(arc_name):
+    if not intent_traces_an_arc(intent):
         return False, max(25, intent.target_track_count)
     limit = candidate_pool.pool_size_for_slot(
         slot_minutes=intent.target_minutes or intent.target_track_count * PREP_PLAYED_SECONDS_PER_TRACK / 60,
@@ -500,6 +511,7 @@ __all__ = [
     "PrepCopilotVariant",
     "PrepVariantName",
     "build_prep_copilot_plan",
+    "intent_traces_an_arc",
     "period_keeps_track",
     "variant_eligible_tracks",
 ]

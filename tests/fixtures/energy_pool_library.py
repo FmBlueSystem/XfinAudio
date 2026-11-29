@@ -14,6 +14,9 @@ from xfinaudio.library.models import TrackRecord
 OPENING = "/lib/opening.flac"
 KEYS = ("11A", "10A", "12A")
 GENRE = "Pop & Dance"
+# More similar E7 tracks than the largest pool (150), so a cut by similarity alone
+# fills the whole pool before any E8-E9 track.
+WIDE_E7_COUNT = 200
 
 
 def _track(path: str, index: int, energy: int, tags: list[str]) -> TrackRecord:

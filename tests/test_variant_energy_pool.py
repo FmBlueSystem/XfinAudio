@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from tests.fixtures.energy_pool_library import GENRE, OPENING, library, ramp_library
+from tests.fixtures.energy_pool_library import GENRE, OPENING, WIDE_E7_COUNT, library, ramp_library
 from xfinaudio.headless.prep import generate_plan
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.recommendation.controls import DJControls
 from xfinaudio.recommendation.playlist_service import recommend_playlist
-from xfinaudio.recommendation.prep_copilot import DJSetIntent, PrepCopilotPlan, build_prep_copilot_plan
+from xfinaudio.recommendation.prep_copilot import (
+    DJSetIntent,
+    PrepCopilotPlan,
+    build_prep_copilot_plan,
+    intent_traces_an_arc,
+)
 
 
 def _peak_intent(**update: object) -> DJSetIntent:
@@ -42,10 +47,30 @@ def test_peak_time_reaches_the_high_tracks_ranked_below_the_openings_level() -> 
 
 
 def test_build_prep_copilot_plan_spreads_the_variant_cut_too() -> None:
-    plan = build_prep_copilot_plan(library(), _peak_intent())
+    # More E7 tracks than the 150-track pool limit: a similarity-only cut keeps no E8+.
+    plan = build_prep_copilot_plan(library(low_count=WIDE_E7_COUNT), _peak_intent())
 
     energies = _energies(plan, "balanced")
     assert sum(level >= 8 for level in energies) >= 15, energies
+
+
+def test_peak_time_role_spreads_the_upstream_pool_of_a_held_strategy() -> None:
+    # `same_genre` alone holds a level; the peak_time role must still reach the E8+
+    # tracks the similarity ranking puts below a full pool of E7 tracks.
+    plan = _plan(library(low_count=WIDE_E7_COUNT), _peak_intent(strategy="same_genre"))
+
+    for name in ("safe", "balanced", "adventurous"):
+        energies = _energies(plan, name)
+        assert len(energies) == 20
+        assert sum(level >= 8 for level in energies) >= 15, (name, energies)
+
+
+def test_held_role_keeps_the_similarity_cut_upstream() -> None:
+    intent = _peak_intent(strategy="peak_time", slot_role="chill")
+
+    assert intent_traces_an_arc(intent) is False
+    assert intent_traces_an_arc(_peak_intent(strategy="same_genre")) is True
+    assert intent_traces_an_arc(_peak_intent(strategy="same_genre", slot_role=None)) is False
 
 
 def test_peak_time_without_high_tracks_still_fills_the_set_at_the_openings_level() -> None:
