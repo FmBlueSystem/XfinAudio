@@ -43,6 +43,7 @@ const fixes: Record<string, { fix: string | null; action: 'metadata' | 'duplicat
   'Metadatos requeridos': { fix: null, action: 'metadata' },
   'Continuidad de BPM': { fix: mixFix, action: null },
   'Continuidad de energía': { fix: mixFix, action: null },
+  'Duración de las pistas': { fix: 'Cambia la versión corta por su versión extendida, o quítala si el set queda bien sin ella.', action: null },
   'Avisos de transición': { fix: mixFix, action: null },
   'Puntuación media de transición': { fix: mixFix, action: null },
   'Pistas repetidas': { fix: 'Reemplaza una de las pistas repetidas desde su fila o con «Resolver repetidos».', action: 'duplicates' },
