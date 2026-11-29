@@ -43,3 +43,15 @@ test('summary names the pending tracks per analysis and the measured remaining t
   for(const patch of [{spectralPendingCount:1},{danceabilityPendingCount:-1},{edgePendingCount:.5},{estimatedRemainingSeconds:-1},{estimatedRemainingSeconds:'600'},{estimatedRemainingSeconds:60,pendingCount:0,readyCount:4,spectralReadyCount:4,danceabilityReadyCount:4,edgeReadyCount:4,spectralPendingCount:0,danceabilityPendingCount:0,edgePendingCount:0}])
     assert.throws(()=>profileStatus({...value,...patch}));
 });
+test('undecodable tracks are counted apart from pending work and named «no se pueden analizar»',async()=>{
+  const {profileStatus,profileSummary}=await import('../.out/renderer/profiles.js');
+  // 3 tracks: 1 ready, 1 still pending, 1 whose edge stage failed in two runs.
+  const value={...status({totalTracks:3,readyCount:1,spectralReadyCount:3,danceabilityReadyCount:3,edgeReadyCount:1,pendingCount:1,failedCount:1,estimatedRemainingSeconds:20}),unanalyzableCount:1};
+  const parsed=profileStatus(value);assert.equal(parsed.unanalyzableCount,1);
+  assert.match(profileSummary(parsed,false,false),/1 de 3 pistas completas · 1 pendientes · 1 no se pueden analizar · 1 fallidas\./);
+  // With nothing else pending the retry still has work (the undecodable track), so an estimate is truthful.
+  assert.equal(profileStatus({...value,readyCount:2,edgeReadyCount:1,pendingCount:0,unanalyzableCount:1,danceabilityReadyCount:3,spectralReadyCount:3,totalTracks:3}).pendingCount,0);
+  for(const patch of [{unanalyzableCount:-1},{unanalyzableCount:2},{unanalyzableCount:1.5}])assert.throws(()=>profileStatus({...value,...patch}));
+  // Older cores send no unanalyzable count: the summary keeps its previous wording.
+  const legacy=profileStatus(status());assert.equal('unanalyzableCount' in legacy,false);assert.doesNotMatch(profileSummary(legacy,false,false),/no se pueden analizar/);
+});

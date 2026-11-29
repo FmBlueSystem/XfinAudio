@@ -68,11 +68,31 @@ class ReviewError(Exception):
     """A user-facing reason the list cannot be built."""
 
 
-def review_rows(db_path: Path) -> list[dict[str, str]]:
-    """Read the listed tracks from ``tracks.db`` without writing to it."""
+def connect_read_only(db_path: Path) -> sqlite3.Connection:
+    """Open ``tracks.db`` with SQLite ``mode=ro``: no migration, journal or write can happen."""
     if not db_path.is_file():
         raise ReviewError(f"No hay biblioteca en {db_path}. Escanea tu música en XfinAudio primero.")
-    connection = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+    return sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+
+
+def _exists_message(output: Path, noun: str) -> str:
+    return f"No se guardó {noun}: {output} ya existe. Elige un archivo nuevo; este comando no reemplaza archivos."
+
+
+def open_new_output(output: Path, noun: str = "la lista") -> TextIO:
+    """Create ``output`` exclusively, so a file that appeared after the check is never replaced.
+
+    ``noun`` names what was not saved in the refusal («la lista», «el informe»).
+    """
+    try:
+        return output.open("x", encoding="utf-8", newline="")
+    except FileExistsError as error:
+        raise ReviewError(_exists_message(output, noun)) from error
+
+
+def review_rows(db_path: Path) -> list[dict[str, str]]:
+    """Read the listed tracks from ``tracks.db`` without writing to it."""
+    connection = connect_read_only(db_path)
     try:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(tracks)")}
         if not {"serato_bpm", "tempo_marker_count"} <= columns:
@@ -122,16 +142,17 @@ def _is_library_file(output: Path, data_dir: Path) -> bool:
     )
 
 
-def _check_output(output: Path, data_dir: Path) -> None:
+def check_output(output: Path, data_dir: Path, noun: str = "la lista") -> None:
+    """Refuse the library's own database files and any existing path as the output file.
+
+    ``noun`` names what was not saved in the refusal («la lista», «el informe»).
+    """
     if _is_library_file(output, data_dir):
         raise ReviewError(
-            f"No se guardó la lista: {output} es un archivo de la biblioteca de XfinAudio. "
-            "Elige otro nombre para el CSV."
+            f"No se guardó {noun}: {output} es un archivo de la biblioteca de XfinAudio. Elige otro nombre para el CSV."
         )
     if output.exists() or output.is_symlink():
-        raise ReviewError(
-            f"No se guardó la lista: {output} ya existe. Elige un archivo nuevo; este comando no reemplaza archivos."
-        )
+        raise ReviewError(_exists_message(output, noun))
 
 
 def write_rows(rows: list[dict[str, str]], stream: TextIO) -> None:
@@ -171,7 +192,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         if args.output is not None:
-            _check_output(args.output, args.data_dir)
+            check_output(args.output, args.data_dir)
         rows = review_rows(args.data_dir / "tracks.db")
     except ReviewError as error:
         print(error, file=sys.stderr)
@@ -180,14 +201,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         write_rows(rows, sys.stdout)
     else:
         try:
-            # "x": exclusive create, so a file that appeared after the check is never replaced.
-            handle = args.output.open("x", encoding="utf-8", newline="")
-        except FileExistsError:
-            print(
-                f"No se guardó la lista: {args.output} ya existe. "
-                "Elige un archivo nuevo; este comando no reemplaza archivos.",
-                file=sys.stderr,
-            )
+            handle = open_new_output(args.output)
+        except ReviewError as error:
+            print(error, file=sys.stderr)
             return 2
         with handle:
             write_rows(rows, handle)

@@ -269,3 +269,77 @@ def test_status_estimates_the_remaining_time_from_measured_per_track_time(
     started = [event for event in progress if event["stage"] == "danceability" and event["processedCount"] == 0]
     assert started
     assert started[0]["estimatedRemainingSeconds"] == 8
+
+
+def _failing_edge_stages(bad: str) -> tuple:
+    """Every stage succeeds except the edge stage on ``bad``, which yields no profile, as a damaged FLAC does."""
+
+    def analyzer(stage: str) -> type:
+        class Analyzer:
+            def analyze(self, path: Path) -> SimpleNamespace | None:
+                if stage == "edge" and Path(path).name == bad:
+                    return None
+                return SimpleNamespace(analysis_version=VERSION)
+
+        return Analyzer
+
+    return (
+        ("spectral", "spectral_profile", VERSION, analyzer("spectral")),
+        ("danceability", "danceability_profile", VERSION, analyzer("danceability")),
+        ("edge", "edge_spectral_profile", VERSION, analyzer("edge")),
+    )
+
+
+def test_a_track_that_fails_the_same_stage_in_two_runs_is_unanalyzable_not_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, records = _library(tmp_path, 2)
+    monkeypatch.setattr(profiles_module, "STAGES", _failing_edge_stages("1.flac"))
+    monkeypatch.setattr(profiles_module, "dependencies_available", lambda: True)
+    completion = _completion(_Backend(records, root))
+    assert completion.status()["unanalyzableCount"] == 0
+
+    first = completion.execute("profiles.complete", {}, ScanCancellationToken(), lambda event: None)["status"]
+    # One failed run can be a passing problem, so the track is still pending.
+    assert (first["readyCount"], first["pendingCount"], first["unanalyzableCount"], first["failedCount"]) == (
+        1,
+        1,
+        0,
+        1,
+    )
+
+    second = completion.execute("profiles.complete", {}, ScanCancellationToken(), lambda event: None)["status"]
+    assert (second["readyCount"], second["pendingCount"], second["unanalyzableCount"]) == (1, 0, 1)
+    assert second["failedCount"] == 1
+    # The per-analysis counts still show the missing edge profile.
+    assert second["edgePendingCount"] == 1
+    assert second["totalTracks"] == second["readyCount"] + second["pendingCount"] + second["unanalyzableCount"]
+    assert second["state"] == "partial"
+    # A rescan rebuilds derived contexts but does not forget a file that is still the same file.
+    completion.invalidate()
+    assert completion.status()["unanalyzableCount"] == 1
+
+
+def test_a_replaced_file_is_pending_again_and_a_missing_file_never_counts_as_unanalyzable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, records = _library(tmp_path, 2)
+    monkeypatch.setattr(profiles_module, "STAGES", _failing_edge_stages("1.flac"))
+    monkeypatch.setattr(profiles_module, "dependencies_available", lambda: True)
+    completion = _completion(_Backend(records, root))
+    for _ in range(2):
+        completion.execute("profiles.complete", {}, ScanCancellationToken(), lambda event: None)
+    assert completion.status()["unanalyzableCount"] == 1
+
+    (root / "1.flac").write_bytes(b"fLaC-re-encoded")
+    status = completion.status()
+    assert (status["pendingCount"], status["unanalyzableCount"]) == (1, 0)
+
+    # A file that cannot be reached (an unplugged volume) is not evidence of a damaged file.
+    (tmp_path / "gone").mkdir()
+    gone_root, gone_records = _library(tmp_path / "gone", 1)
+    gone = _completion(_Backend(gone_records, gone_root))
+    (gone_root / "0.flac").unlink()
+    for _ in range(2):
+        gone.execute("profiles.complete", {}, ScanCancellationToken(), lambda event: None)
+    assert (gone.status()["pendingCount"], gone.status()["unanalyzableCount"]) == (1, 0)

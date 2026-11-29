@@ -53,6 +53,10 @@ STAGES = (
 SERIAL_STAGES = frozenset({"key"})
 # A tag write keeps the recording's duration; this is the tolerance the library allows.
 MAX_TAG_WRITE_DURATION_DELTA = 2.0
+# A track is «no se puede analizar» once the same stage found no profile for the same
+# file in this many completion runs. One failed run can be a passing problem; a damaged
+# file (the edge stage's «Edge spectral analysis failed ... MacError») fails every run.
+UNANALYZABLE_AFTER_RUNS = 2
 
 
 def _clock() -> float:
@@ -189,6 +193,10 @@ class ProfileCompletion:
         self.stage_seconds: dict[str, float] = {}
         # essentia availability, probed once and re-probed after every invalidation.
         self._key_available: bool | None = None
+        # path -> (file identity, {stage: runs in which that stage found no profile}).
+        # Only a reachable file counts, and invalidate() keeps it: a rescan does not
+        # repair a damaged file, while a changed identity starts the count again.
+        self.decode_failures: dict[str, tuple[tuple[object, ...], dict[str, int]]] = {}
 
     def invalidate(self) -> None:
         self.failed.clear()
@@ -222,6 +230,30 @@ class ProfileCompletion:
         total = sum(count * measured.get(stage, fallback) for stage, count in pending.items() if count)
         return math.ceil(total)
 
+    def _note_failure(self, path: str, stage: str, identity: tuple[object, ...]) -> None:
+        known, stages = self.decode_failures.get(path, (identity, {}))
+        if known != identity:
+            stages = {}
+        self.decode_failures[path] = (identity, {**stages, stage: stages.get(stage, 0) + 1})
+
+    def _unanalyzable(self, records: list[TrackRecord], ready: set[str]) -> set[str]:
+        """Not-ready tracks whose remaining stage keeps failing on the very same file."""
+        found = set()
+        for record in records:
+            entry = self.decode_failures.get(record.path)
+            if record.path in ready or entry is None:
+                continue
+            identity, stages = entry
+            if (
+                any(
+                    stages.get(stage, 0) >= UNANALYZABLE_AFTER_RUNS and _needs_stage(record, stage, field)
+                    for stage, field, _, _ in STAGES
+                )
+                and _identity(Path(record.path), self.backend.roots) == identity
+            ):
+                found.add(record.path)
+        return found
+
     def _measure(self, stage: str, analyzed: int, started: float) -> None:
         if analyzed <= 0:
             return
@@ -241,11 +273,14 @@ class ProfileCompletion:
         # essentia the key stage can never run, so it does not block «Perfiles completos».
         active = self._active_stages()
         required = [field for stage, field, _, _ in active if stage != "edge"]
-        ready = sum(
-            all(getattr(record, field) is not None for field in required)
-            and (record.edge_spectral_profile is not None or record.path in edge_not_applicable)
+        ready_paths = {
+            record.path
             for record in records
-        )
+            if all(getattr(record, field) is not None for field in required)
+            and (record.edge_spectral_profile is not None or record.path in edge_not_applicable)
+        }
+        ready = len(ready_paths)
+        unanalyzable = self._unanalyzable(records, ready_paths)
         state = "idle" if not records else "complete" if ready == len(records) else self.state
         pending = {
             stage: sum(_needs_stage(record, stage, field) for record in records) for stage, field, _, _ in STAGES
@@ -263,7 +298,9 @@ class ProfileCompletion:
             # Additive: False when essentia cannot be imported and the key stage is skipped.
             **({"keyAvailable": "key" in runnable} if has_key else {}),
             "edgeNotApplicableCount": len(edge_not_applicable),
-            "pendingCount": len(records) - ready,
+            # pendingCount excludes unanalyzable tracks; ready + pending + unanalyzable = total.
+            "pendingCount": len(records) - ready - len(unanalyzable),
+            "unanalyzableCount": len(unanalyzable),
             "failedCount": len(failed),
             "estimatedRemainingSeconds": self._estimate_remaining(
                 {stage: count for stage, count in pending.items() if stage in runnable}
@@ -288,9 +325,10 @@ class ProfileCompletion:
         status = self.status()
         if token.is_cancelled:
             self.state = "cancelled"
-        elif status["pendingCount"] and not dependencies_available():
+        # Undecodable tracks are still retried: a retry costs one decode and never hides a fix.
+        elif (status["pendingCount"] or status["unanalyzableCount"]) and not dependencies_available():
             self.state = "unavailable"
-        elif status["pendingCount"]:
+        elif status["pendingCount"] or status["unanalyzableCount"]:
             self._complete(token, emit)
             self.state = "cancelled" if token.is_cancelled else "partial"
         return {**self.backend._library(), "cancelled": token.is_cancelled, "status": self.status()}
@@ -364,6 +402,14 @@ class ProfileCompletion:
                             pending[stage] -= int(success)
                             if not success:
                                 self.failed.add(str(path))
+                                if identity is not None and profile is None:
+                                    self._note_failure(str(path), stage, identity)
+                            elif str(path) in self.decode_failures:
+                                known, failed_stages = self.decode_failures[str(path)]
+                                self.decode_failures[str(path)] = (
+                                    known,
+                                    {k: v for k, v in failed_stages.items() if k != stage},
+                                )
                             progress(done, ready, failed)
                         analyzed += len(futures)
                         # A cancelled batch measured unfinished decodes, so only a batch that

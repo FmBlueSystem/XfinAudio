@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 from xfinaudio.exporting.csv_safety import spreadsheet_safe_text
 from xfinaudio.exporting.serato_crate import SeratoExportPlan, validate_serato_crate_file
+from xfinaudio.library.models import TrackRecord
 from xfinaudio.metadata.tempo import is_valid_bpm
 from xfinaudio.quality.duplicate_tracks import find_duplicate_groups, format_duplicate_detail
 from xfinaudio.quality.recommendation_quality import RecommendationQualityReport
@@ -37,6 +38,14 @@ _STATUS_RANK: dict[ReadinessStatus, int] = {"ready": 0, "needs_review": 1, "bloc
 # transitions already move 0 or 1, so this flags the 4% that jump without
 # drowning the report in noise -- at 3 the check fired on 1 of 265 transitions.
 MAX_ADJACENT_ENERGY_JUMP = 1
+
+# Track-length mix (T8/S12). The cycle test put 1.8-2.8 min DJ edits next to
+# 6-9 min extended mixes: a short edit under 3:00 breaks the pacing of a set
+# whose median track runs over 5:00. Radio edits (3-4 min) and an all-edits set
+# stay quiet. Advisory only: needs_review, never blocked.
+SHORT_TRACK_MAX_SECONDS = 180.0
+LONG_SET_MEDIAN_MIN_SECONDS = 300.0
+_MAX_NAMED_SHORT_TRACKS = 5
 
 
 class DjReadinessCheck(BaseModel):
@@ -76,6 +85,7 @@ def build_dj_readiness_report(
         _duplicate_tracks_check(recommendation),
         _bpm_continuity_check(recommendation),
         _energy_continuity_check(recommendation),
+        _track_length_check(recommendation),
         _transition_warning_check(recommendation),
         _average_score_check(quality_report, min_average_transition_score),
     ]
@@ -278,6 +288,54 @@ def _energy_continuity_check(recommendation: PlaylistRecommendation) -> DjReadin
         status="ready",
         detail=(
             f"Salto máximo de energía entre pistas vecinas: {max_jump} niveles, dentro de {MAX_ADJACENT_ENERGY_JUMP}"
+        ),
+    )
+
+
+def _minutes(seconds: float) -> str:
+    whole = int(seconds)
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+def _track_length_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck:
+    """Flag short edits inside a set of long tracks, naming each short track once (T4 per-track counting)."""
+    # One entry per file: a repeated track counts once, for the median and for the names.
+    seen: set[str] = set()
+    known: list[TrackRecord] = []
+    for track in recommendation.ordered_tracks:
+        if track.path not in seen and track.duration is not None and track.duration > 0:
+            known.append(track)
+        seen.add(track.path)
+    durations = sorted(float(track.duration or 0.0) for track in known)
+    middle = len(durations) // 2
+    median = (
+        0.0
+        if not durations
+        else durations[middle]
+        if len(durations) % 2
+        else (durations[middle - 1] + durations[middle]) / 2
+    )
+    short: list[TrackRecord] = []
+    if median > LONG_SET_MEDIAN_MIN_SECONDS:
+        short = [track for track in known if float(track.duration or 0.0) < SHORT_TRACK_MAX_SECONDS]
+    if not short:
+        return DjReadinessCheck(
+            label="Duración de las pistas",
+            status="ready",
+            detail="Duraciones parecidas: no hay versiones cortas en un set de pistas largas",
+        )
+    names = [f"{track.title or Path(track.path).stem} {_minutes(float(track.duration or 0.0))}" for track in short]
+    if len(names) > _MAX_NAMED_SHORT_TRACKS:
+        names = [*names[:_MAX_NAMED_SHORT_TRACKS], f"{len(names) - _MAX_NAMED_SHORT_TRACKS} más"]
+    joined = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} y {names[-1]}"
+    count = len(short)
+    versions, swap = ("versión corta", "cámbiala") if count == 1 else ("versiones cortas", "cámbialas")
+    return DjReadinessCheck(
+        label="Duración de las pistas",
+        status="needs_review",
+        detail=(
+            f"Hay {count} {versions} (menos de {_minutes(SHORT_TRACK_MAX_SECONDS)}) en un set de pistas largas: "
+            f"{joined} — exportación permitida; {swap} por la versión extendida si quieres duraciones parecidas"
         ),
     )
 

@@ -9,6 +9,8 @@ export interface ProfileStatus {
   /** False when essentia cannot be imported: the key stage is skipped and does not count for readiness. */
   keyAvailable?:boolean;
   pendingCount:number;failedCount:number;estimatedRemainingSeconds:number|null;
+  /** Tracks whose same analysis failed on the same file in two runs; absent from older cores. */
+  unanalyzableCount?:number;
 }
 /** completeCount/incompleteCount retain library metadata meanings; status owns profile readiness. */
 export interface ProfileResult {cancelled:boolean;status:ProfileStatus;tracks:Track[];completeCount:number;incompleteCount:number;}
@@ -22,8 +24,11 @@ export function profileStatus(value:ProfileStatus):ProfileStatus {
   // Older cores do not send the not-applicable count; zero keeps their meaning exact.
   const status:ProfileStatus={...value,edgeNotApplicableCount:value.edgeNotApplicableCount??0};
   for(const key of keys)if(!Number.isSafeInteger(status[key])||status[key]<0||status[key]>100000||status[key]>status.totalTracks)return invalid();
-  // Per-analysis readiness and pending are two halves of the same total, never a guess.
-  if(status.readyCount+status.pendingCount!==status.totalTracks
+  const unanalyzable=status.unanalyzableCount;
+  if(unanalyzable!==undefined&&(!Number.isSafeInteger(unanalyzable)||unanalyzable<0||unanalyzable>status.totalTracks))return invalid();
+  // Per-analysis readiness and pending are two halves of the same total, never a guess;
+  // undecodable tracks are a third part of the summary total only.
+  if(status.readyCount+status.pendingCount+(unanalyzable??0)!==status.totalTracks
     ||status.spectralReadyCount<status.readyCount||status.spectralReadyCount+status.spectralPendingCount!==status.totalTracks
     ||status.danceabilityReadyCount<status.readyCount||status.danceabilityReadyCount+status.danceabilityPendingCount!==status.totalTracks
     // A short track is complete without an edge profile, so ready + not applicable + pending is the library.
@@ -36,9 +41,13 @@ export function profileStatus(value:ProfileStatus):ProfileStatus {
   if(hasKey){const ready=status.keyReadyCount,pending=status.keyPendingCount;
     if(!Number.isSafeInteger(ready)||!Number.isSafeInteger(pending)||(keyCounts&&(ready as number)<status.readyCount)||(ready as number)<0||(pending as number)<0||(ready as number)+(pending as number)!==status.totalTracks)return invalid();}
   const remaining=status.estimatedRemainingSeconds;
-  if(remaining!==null&&(!Number.isSafeInteger(remaining)||remaining<0||remaining>315360000||(status.pendingCount===0&&remaining!==0)))return invalid();
+  if(remaining!==null&&(!Number.isSafeInteger(remaining)||remaining<0||remaining>315360000||(status.pendingCount===0&&!unanalyzable&&remaining!==0)))return invalid();
   const key=hasKey?{keyReadyCount:status.keyReadyCount,keyPendingCount:status.keyPendingCount,...(status.keyAvailable===undefined?{}:{keyAvailable:status.keyAvailable})}:{};
-  return {state:status.state,...Object.fromEntries(keys.map(key=>[key,status[key]])),...key,estimatedRemainingSeconds:remaining} as ProfileStatus;
+  return {state:status.state,...Object.fromEntries(keys.map(key=>[key,status[key]])),...key,...(unanalyzable===undefined?{}:{unanalyzableCount:unanalyzable}),estimatedRemainingSeconds:remaining} as ProfileStatus;
+}
+/** Spanish phrasing for tracks the analysis cannot decode; empty when there are none. */
+export function profileUnanalyzableLabel(count:number|undefined):string {
+  return typeof count==='number'&&Number.isSafeInteger(count)&&count>0?`${count} no se pueden analizar`:'';
 }
 /** Spanish phrasing for tracks whose edge windows do not apply; empty when there are none. */
 export function profileShortTracksLabel(count:number|undefined):string {
@@ -66,7 +75,8 @@ export function profileSummary(status:ProfileStatus|null,stale:boolean,pending:b
   const shortTracks=profileShortTracksLabel(status.edgeNotApplicableCount);
   // A running job reports its own measurement; the stored status is the last one it published.
   const eta=profileEta(remaining??status.estimatedRemainingSeconds);
-  return `${label}: ${status.readyCount} de ${status.totalTracks} pistas completas · ${status.pendingCount} pendientes · ${status.failedCount} fallidas. ${perStage}${shortTracks?` ${shortTracks}.`:''}${eta?` ${eta}.`:''}${pending?' Análisis en curso…':''}`;
+  const unanalyzable=profileUnanalyzableLabel(status.unanalyzableCount);
+  return `${label}: ${status.readyCount} de ${status.totalTracks} pistas completas · ${status.pendingCount} pendientes${unanalyzable?` · ${unanalyzable}`:''} · ${status.failedCount} fallidas. ${perStage}${shortTracks?` ${shortTracks}.`:''}${eta?` ${eta}.`:''}${pending?' Análisis en curso…':''}`;
 }
 export function createProfilesView(root:HTMLElement,host:{canAct():boolean;retry():void;rescanAndComplete():void}):(status:ProfileStatus|null,stale:boolean,pending:boolean,error:string,remaining?:number|null)=>void {
   const section=document.createElement('section');section.className='surface review-notice';section.setAttribute('aria-label','Perfiles locales');
