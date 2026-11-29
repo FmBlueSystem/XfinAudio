@@ -13,8 +13,8 @@ from pydantic import BaseModel, ConfigDict
 
 from xfinaudio.audio.loudness import is_complete_measurement
 from xfinaudio.audio.spectral_profile import ColorName, SpectralProfile
-from xfinaudio.library.duplicate_grouping import playlist_duplicate_group_key
 from xfinaudio.library.models import TrackRecord
+from xfinaudio.quality.duplicate_tracks import RepeatIndex
 from xfinaudio.recommendation.controls import AppliedControls, DJControls, apply_controls, preserved_control_paths
 from xfinaudio.recommendation.energy_arc import traces_an_arc
 from xfinaudio.recommendation.loudness_policy import DEFAULT_LOUDNESS_BAND, LoudnessBand
@@ -457,8 +457,8 @@ def recommendation_extended(
     this edit, unlike a replacement, which stays inside the set's genre.
 
     Eligibility is the replacement's chain: complete metadata, passing the same
-    strategy filters, not excluded, never a duplicate of a listed song (the
-    engine's duplicate rule) and beatmatchable into at least one allowed gap.
+    strategy filters, not excluded, never a repeat of a listed song (the
+    readiness check's repeat rule, T11) and beatmatchable into at least one allowed gap.
     On top of the engine's key, one song joins the list once: a candidate is
     skipped when it shares the act of a listed (or already added) track and one
     title is a prefix of the other once bracketed text and every non-alphanumeric
@@ -503,7 +503,7 @@ def recommendation_extended(
         and candidate.metadata_status == "complete"
     ]
     scoring_config = transition_scoring_config(recommendation.strategy.weights, spectral_cohesion=spectral_cohesion)
-    duplicate_keys = {key for track in ordered if (key := _duplicate_key(track)) is not None}
+    listed = RepeatIndex(ordered)
     same_song_keys = [key for track in ordered if (key := _same_song_key(track)) is not None]
     manual_prefix_length = _manual_prefix_length(ordered, pool.controls)
     cache: dict[tuple, TransitionScore] = {}
@@ -511,7 +511,7 @@ def recommendation_extended(
     added_outside = 0
     while len(ordered) < target_count:
         placement = _best_extension(
-            _usable(in_genre_pool, present, duplicate_keys, same_song_keys),
+            _usable(in_genre_pool, present, listed, same_song_keys),
             ordered,
             pool.preserved,
             manual_prefix_length,
@@ -521,7 +521,7 @@ def recommendation_extended(
         from_outside = False
         if placement is None:
             placement = _best_extension(
-                _usable(outside_pool, present, duplicate_keys, same_song_keys),
+                _usable(outside_pool, present, listed, same_song_keys),
                 ordered,
                 pool.preserved,
                 manual_prefix_length,
@@ -534,9 +534,7 @@ def recommendation_extended(
         candidate, gap = placement
         ordered.insert(gap, candidate)
         present.add(candidate.path)
-        key = _duplicate_key(candidate)
-        if key is not None:
-            duplicate_keys.add(key)
+        listed.add(candidate)
         song = _same_song_key(candidate)
         if song is not None:
             same_song_keys.append(song)
@@ -628,14 +626,14 @@ def recommendation_fitted(
         # The leaving track is not a candidate for its own slot, but the songs the rest of
         # the list keeps are still songs it may not double.
         kept = [track for position, track in enumerate(ordered) if position != index]
-        duplicate_keys = {key for track in kept if (key := _duplicate_key(track)) is not None}
+        listed = RepeatIndex(kept)
         same_song_keys = [key for track in kept if (key := _same_song_key(track)) is not None]
         chosen = _period_fit(
-            _usable(in_genre_pool, present, duplicate_keys, same_song_keys), ordered, index, scoring_config, cache
+            _usable(in_genre_pool, present, listed, same_song_keys), ordered, index, scoring_config, cache
         )
         if chosen is None:
             chosen = _period_fit(
-                _usable(outside_pool, present, duplicate_keys, same_song_keys), ordered, index, scoring_config, cache
+                _usable(outside_pool, present, listed, same_song_keys), ordered, index, scoring_config, cache
             )
         if chosen is None:
             continue
@@ -788,15 +786,6 @@ def _edit_pool(
     )
 
 
-def _duplicate_key(track: TrackRecord) -> tuple[str, str] | None:
-    """Return the engine's duplicate group for a track's title and artist.
-
-    The same key `candidate_pool.dedupe_recommendation_duplicates` collapses on,
-    so an added track can never be another version of a song already in the set.
-    """
-    return playlist_duplicate_group_key(track.title, track.artist)
-
-
 # The engine's key compares whole titles, so it cannot see that «Funkytown»,
 # «Funky Town (Extended Version)» and «Funky Town Vm Short Edit» are one song:
 # a DJ pool names the same recording differently per file. Growth therefore
@@ -902,13 +891,15 @@ def _manual_prefix_length(ordered: list[TrackRecord], controls: DJControls) -> i
 def _usable(
     candidates: list[TrackRecord],
     present: set[str],
-    duplicate_keys: set[tuple[str, str]],
+    listed: RepeatIndex,
     same_song_keys: list[tuple[str, str]],
 ) -> list[TrackRecord]:
     """The candidates still open for a step: absent from the list and not a duplicate.
 
-    The duplicate rule is the engine's own (title and artist), so another version
-    of a song already in the list never joins it, even under a different path.
+    The duplicate rule is the readiness check's own (``listed`` indexes the list
+    with `quality.duplicate_tracks`, the rule `candidate_pool` dedupes by), so
+    another version of a song already in the list never joins it, even under a
+    different path or with a typo in the artist (T11).
     ``same_song_keys`` adds the extension's stricter reading of one song, which
     catches the versions the engine's whole-title key cannot pair up.
     """
@@ -916,8 +907,7 @@ def _usable(
     for candidate in candidates:
         if candidate.path in present:
             continue
-        key = _duplicate_key(candidate)
-        if key is not None and key in duplicate_keys:
+        if listed.repeats(candidate):
             continue
         if _is_same_song(candidate, same_song_keys):
             continue

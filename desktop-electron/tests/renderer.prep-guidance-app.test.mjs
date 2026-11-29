@@ -77,6 +77,7 @@ test('S8: a remembered period is never changed silently; «Usar 1980–1989» ap
     f.button('prep-era-actions', 'Usar 1980–1989').dispatchEvent(new Event('click'));
     assert.equal(f.get('prep-year-min').value, '1980'); assert.equal(f.get('prep-year-max').value, '1989');
     assert.equal(f.get('prep-era-choice').hidden, true, 'an answered question goes away');
+    assert.match(f.get('prep-options-summary').textContent, /· Época: 1980–1989$/, 'T12: the summary names the chosen época');
     await f.submit();
     assert.equal(f.generated[0].yearMin, 1980); assert.equal(f.generated[0].yearMax, 1989);
   } finally { f.restore(); }
@@ -97,6 +98,7 @@ test('S8: with no period set the choice is the decade or no limit, and «Sin lí
     assert.deepEqual(f.get('prep-era-actions').children.map((node) => node.textContent), ['Usar 1980–1989', 'Sin límite']);
     f.button('prep-era-actions', 'Sin límite').dispatchEvent(new Event('click'));
     assert.equal(f.get('prep-year-min').value, ''); assert.equal(f.get('prep-year-max').value, '');
+    assert.doesNotMatch(f.get('prep-options-summary').textContent, /Época/, 'T12: no época, nothing in the summary');
     assert.equal(f.get('prep-era-choice').hidden, true);
   } finally { f.restore(); }
 });
@@ -195,4 +197,12 @@ test('S11: the review explains spectral changes in plain Spanish and keeps the c
     assert.equal(detail.children[0].textContent, 'más detalle');
     assert.equal(detail.children[1].textContent, raw);
   } finally { f.restore(); }
+});
+test('T12: the empty época inputs read as hints, never as years', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('../renderer/index.html', import.meta.url), 'utf8');
+  const placeholder = (id) => html.match(new RegExp(`<input id="${id}"[^>]*placeholder="([^"]*)"`))?.[1];
+  assert.equal(placeholder('prep-year-min'), 'Año inicial (opcional)');
+  assert.equal(placeholder('prep-year-max'), 'Año final (opcional)');
+  for (const id of ['prep-year-min', 'prep-year-max']) assert.doesNotMatch(placeholder(id), /\d/, `${id} placeholder must not look like a value`);
 });

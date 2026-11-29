@@ -274,6 +274,10 @@ def test_insert_refuses_a_library_track_changed_on_disk(tmp_path: Path, mutation
 
 def test_an_insert_never_takes_the_list_past_one_hundred_tracks(tmp_path: Path) -> None:
     backend, records = seeded(tmp_path, 101)
+    # Distinct songs carry distinct lengths: «Track 1» and «Track 10» at one length and
+    # tempo are what the readiness check reads as one damaged-title recording (T11).
+    records = [record.model_copy(update={"duration": 240.0 + 3 * index}) for index, record in enumerate(records)]
+    backend.repository.save_scan_results(records)
     result = backend.execute("prep.generate", {"targetTrackCount": 100})
     listed = ids(result)
     assert len(listed) == 100
