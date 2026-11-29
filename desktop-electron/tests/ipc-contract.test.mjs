@@ -216,3 +216,23 @@ test('the chat conversation actions reach their exact core methods with no rende
     assert.match(preload, new RegExp(`${action}:\\(\\)=>invoke\\('${action}'\\)`), `${action} must be bridged as a parameterless action`);
   }
 });
+
+// T5 (S3): ranked candidates, the swap «Usar» applies, and «Resolver repetidos» are review mutations.
+test('the replace flow reaches review.candidates, review.swap and review.resolve_duplicates exclusively', async () => {
+  const [main, preload] = await Promise.all([read('main.ts'), read('preload.ts')]);
+  const reviewId = '11111111-1111-4111-8111-111111111111'; const trackId = 'a'.repeat(64); const replacementTrackId = 'b'.repeat(64);
+  for (const [action, method] of [['reviewCandidates', 'review.candidates'], ['reviewSwap', 'review.swap'], ['reviewResolveDuplicates', 'review.resolve_duplicates']]) {
+    assert.match(main, new RegExp(`case '${action}':return run\\('${method.replace('.', '\\.')}',params\\);`), `${action} must reach ${method}`);
+    assert.match(preload, new RegExp(`${action}:\\(params:unknown\\)=>invoke\\('${action}',params\\)`), `${action} must be bridged with its params`);
+    assert.equal(reads.isAllowedWhileBusy(action), false, `${action} is never a busy-time read`);
+    for (const source of EXCLUSIVE_SOURCES) assert.throws(() => reads.assertDispatchable(action, busyWith(source)), (error) => error.message === '[busy] Another task is still running');
+  }
+  assert.deepEqual(validateRequest('reviewCandidates', {reviewId, trackId}), {reviewId, trackId});
+  assert.deepEqual(validateRequest('reviewSwap', {reviewId, trackId, replacementTrackId}), {reviewId, trackId, replacementTrackId});
+  assert.deepEqual(validateRequest('reviewResolveDuplicates', {reviewId}), {reviewId});
+  for (const [action, rejected] of [
+    ['reviewCandidates', {reviewId}], ['reviewCandidates', {reviewId, trackId: '../x'}], ['reviewCandidates', {reviewId: 'x', trackId}],
+    ['reviewSwap', {reviewId, trackId}], ['reviewSwap', {reviewId, trackId, replacementTrackId: '/private/a.mp3'}], ['reviewSwap', {reviewId, trackId: 'x', replacementTrackId}],
+    ['reviewResolveDuplicates', {}], ['reviewResolveDuplicates', {reviewId, trackId}], ['reviewResolveDuplicates', {reviewId: '../x'}],
+  ]) assert.throws(() => validateRequest(action, rejected), Error, `${action} ${JSON.stringify(rejected)} must be rejected`);
+});

@@ -12,6 +12,8 @@ PAYLOAD_KEYS = {
     "blockers",
     "canRedo",
     "canUndo",
+    # T5: the repeated rows the table marks with «Repetida».
+    "duplicateGroups",
     "engineFacts",
     "name",
     "planId",

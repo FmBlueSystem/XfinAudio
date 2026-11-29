@@ -1,6 +1,7 @@
 /** Independent allowlist and value validation for deterministic review and Prep controls. */
 export const REVIEW_CONTROL_FIELDS: Record<string, string[]> = {
   reviewDetails: ['reviewId'], reviewCompare: ['reviewId', 'trackId'], reviewRemove: ['reviewId', 'trackId'], reviewReplace: ['reviewId', 'trackId', 'replacementId'], reviewExtend: ['reviewId', 'targetTrackCount'], reviewReorder: ['reviewId', 'trackIds'],
+  reviewCandidates: ['reviewId', 'trackId'], reviewSwap: ['reviewId', 'trackId', 'replacementTrackId'], reviewResolveDuplicates: ['reviewId'],
   reviewUndo: ['reviewId'], reviewRedo: ['reviewId'], reviewResume: [],
   prepSettings: [], savePrepSettings: ['revision', 'requiredTrackIds', 'excludedTrackIds', 'genreFocus', 'clearUnavailable'], savePlaylistReview: ['reviewId'],
 };
@@ -34,7 +35,8 @@ export function validateReviewControlRequest(method: string, params: Record<stri
   // recovery read takes no identity at all and Prep settings carry their own revision.
   if (method === 'savePlaylistReview' || (method.startsWith('review') && method !== 'reviewResume')) {
     if (typeof params.reviewId !== 'string' || !UUID.test(params.reviewId)) throw new Error('Invalid review identity');
-    if (['reviewCompare', 'reviewRemove', 'reviewReplace'].includes(method) && !id(params.trackId)) throw new Error('Invalid track identity');
+    if (['reviewCompare', 'reviewRemove', 'reviewReplace', 'reviewCandidates', 'reviewSwap'].includes(method) && !id(params.trackId)) throw new Error('Invalid track identity');
+    if (method === 'reviewSwap' && !id(params.replacementTrackId)) throw new Error('Invalid replacement identity');
     if (method === 'reviewReplace' && !id(params.replacementId)) throw new Error('Invalid replacement identity');
     if (method === 'reviewExtend' && (!Number.isInteger(params.targetTrackCount) || Number(params.targetTrackCount) < 2 || Number(params.targetTrackCount) > 100)) throw new Error('Choose 2–100 tracks');
     if (method === 'reviewReorder' && !ids(params.trackIds)) throw new Error('Invalid review order');

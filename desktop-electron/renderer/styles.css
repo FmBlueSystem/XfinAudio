@@ -345,3 +345,12 @@ summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 5px; }
   #page-prep #prep-duration { margin: 10px 0; padding: 10px 0; }
   #page-prep .prep-form .full-width { margin-top: 12px; }
 }
+/* T5: repeated rows, the compact replacement panel and the loading line of review edits. */
+.track-badge.repeated { display: inline-block; margin-left: 8px; padding: 1px 7px; border: 1px solid #8a6d2f; border-radius: 9px; color: #e2c27a; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; }
+.track-replace { margin-left: 6px; padding: 3px 9px; font-size: 10px; }
+.review-loading { display: flex; align-items: center; gap: 8px; color: #b8c3ca; font-size: 11px; }
+.review-loading::before { content: ''; width: 12px; height: 12px; border: 2px solid #41474e; border-top-color: #b8c3ca; border-radius: 50%; animation: review-spin .8s linear infinite; }
+@keyframes review-spin { to { transform: rotate(360deg); } }
+.candidate-list { list-style: none; padding-left: 0 !important; display: grid; gap: 10px; }
+.candidate { display: grid; grid-template-columns: 1fr auto auto; align-items: center; column-gap: 8px; }
+.candidate > strong, .candidate > p { grid-column: 1; margin: 0; }

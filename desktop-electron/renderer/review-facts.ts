@@ -34,18 +34,18 @@ export function transitionScoresOf(value: unknown): number[] | null {
   return scores.every((score) => typeof score === 'number' && Number.isFinite(score)) ? scores as number[] : null;
 }
 
-export interface ReviewCheckFix { label: string; detail: string; fix: string | null; action: 'metadata' | null; }
+export interface ReviewCheckFix { label: string; detail: string; fix: string | null; action: 'metadata' | 'duplicates' | null; }
 
 const mixFix = 'Mira la columna Mezcla: reemplaza o mueve una pista de las transiciones débiles.';
 const regenerateFix = 'Vuelve a generar con otra cantidad o con otras pistas obligatorias.';
 /** One entry per label the core publishes in `quality/dj_readiness.py`; any other label shows only its detail. */
-const fixes: Record<string, { fix: string | null; action: 'metadata' | null }> = {
+const fixes: Record<string, { fix: string | null; action: 'metadata' | 'duplicates' | null }> = {
   'Metadatos requeridos': { fix: null, action: 'metadata' },
   'Continuidad de BPM': { fix: mixFix, action: null },
   'Continuidad de energía': { fix: mixFix, action: null },
   'Avisos de transición': { fix: mixFix, action: null },
   'Puntuación media de transición': { fix: mixFix, action: null },
-  'Pistas repetidas': { fix: 'Reemplaza una de las pistas repetidas.', action: null },
+  'Pistas repetidas': { fix: 'Reemplaza una de las pistas repetidas desde su fila o con «Resolver repetidos».', action: 'duplicates' },
   'Tamaño de la lista': { fix: regenerateFix, action: null },
   'Pistas obligatorias': { fix: regenerateFix, action: null },
 };

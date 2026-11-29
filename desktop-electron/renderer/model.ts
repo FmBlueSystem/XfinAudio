@@ -41,6 +41,8 @@ export interface PrepFields { count: string; name: string; strategy: string; min
 export interface ReviewResult {
   reviewId: string;
   tracks: Track[];
+  /** T5: the repeated rows, 1-based; a core without it marks none. */
+  duplicateGroups?: { positions: number[]; trackIds: string[] }[];
   warnings: string[];
   blockers: string[];
   name: string;

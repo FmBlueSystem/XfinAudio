@@ -415,3 +415,52 @@ test('a bridge without the extension action keeps the translated line and offers
     assert.equal(f.nodes().some((node) => node.id === 'short-list-extend'), false);
   } finally { f.restore(); }
 });
+// T5 (S3): repeated rows are marked in the review table itself, each with «Reemplazar».
+const repeated=(patch={})=>detailed({duplicateGroups:[{positions:[1,2],trackIds:[tracks[0].id,tracks[1].id]}],readiness:'needs_review',readinessChecks:[{label:'Pistas repetidas',status:'needs_review',detail:"1 grupo(s) de posibles pistas repetidas: 'a' ≈ 'b' (posiciones 1 y 2)"}],...patch});
+const offeredList=(input)=>({reviewId:input.reviewId,trackId:input.trackId,position:2,message:'Solo es una vista previa; todavía no se ha aplicado nada.',candidates:[{track:{...tracks[0],id:'c'.repeat(64),title:'c'},transitions:[{from:1,to:2,before:.95,after:.9}],removesDuplicate:true,duplicatesRemoved:1}]});
+test('repeated rows carry a «Repetida» badge and a «Reemplazar» row action that opens the candidates',async()=>{
+  const f=await fixture({generatePrep:async()=>repeated(),reviewCandidates:async(input)=>{f.calls.push(['reviewCandidates',input]);return offeredList(input);},reviewSwap:async(input)=>{f.calls.push(['reviewSwap',input]);return detailed({reviewId:'swapped'});}});
+  try{
+    await f.generate();
+    const table=f.get('review-table');
+    assert.equal(all(table).filter(node=>node.textContent==='Repetida').length,2);
+    const action=f.get('review-replace-1');assert.equal(action.textContent,'Reemplazar');assert.equal(action.disabled,false);
+    f.click('review-replace-1');await settle();
+    assert.deepEqual(f.calls.find(([kind])=>kind==='reviewCandidates')[1],{reviewId:'review',trackId:tracks[1].id});
+    assert.match(text(f.get('review-candidates')),/Sale b → Entra c · Transiciones 1→2: 0,95 → 0,90 · se quita 1 repetido/);
+    f.click('review-candidate-use-0');await settle();
+    assert.deepEqual(f.calls.find(([kind])=>kind==='reviewSwap')[1],{reviewId:'review',trackId:tracks[1].id,replacementTrackId:'c'.repeat(64)});
+  }finally{f.restore();}
+});
+test('the row «Reemplazar» stays disabled while its candidate request is in flight',async()=>{
+  let release;const held=new Promise(resolve=>{release=resolve;});
+  const f=await fixture({generatePrep:async()=>repeated(),reviewCandidates:async(input)=>{await held;return offeredList(input);},reviewSwap:async()=>detailed({reviewId:'swapped'})});
+  try{
+    await f.generate();
+    assert.equal(f.get('review-replace-1').disabled,false);
+    f.click('review-replace-1');await settle();
+    assert.equal(f.get('review-replace-1').disabled,true,'a pending candidate request disables the row action');
+    release();await settle();
+    assert.equal(f.get('review-replace-1').disabled,false,'the action returns once the request settles');
+  }finally{f.restore();}
+});
+test('a list without repeats shows no badge and no row action',async()=>{
+  const f=await fixture({reviewCandidates:async(input)=>offeredList(input)});
+  try{await f.generate();const table=f.get('review-table');assert.equal(all(table).some(node=>node.textContent==='Repetida'),false);assert.equal(all(table).some(node=>/^review-replace-/.test(node.id??'')),false);}finally{f.restore();}
+});
+test('«Resolver repetidos» on the duplicate warning resolves in one step and undo restores the list',async()=>{
+  const f=await fixture({generatePrep:async()=>repeated(),
+    reviewResolveDuplicates:async(input)=>{f.calls.push(['reviewResolveDuplicates',input]);return detailed({reviewId:'resolved',tracks:[tracks[0],{...tracks[1],id:'c'.repeat(64),title:'c'}],canUndo:true,duplicates:{replaced:1,kept:[]}});},
+    reviewUndo:async(input)=>{f.calls.push(['reviewUndo',input]);return repeated({reviewId:'undone',canRedo:true});}});
+  try{
+    await f.generate();
+    const resolve=f.get('review-fixes-duplicates');assert.equal(resolve.textContent,'Resolver repetidos');
+    f.click('review-fixes-duplicates');await settle();
+    assert.deepEqual(f.calls.find(([kind])=>kind==='reviewResolveDuplicates')[1],{reviewId:'review'});
+    assert.match(text(f.get('review-history-status')),/1 pista repetida reemplazada\. Deshacer restaura la lista anterior\./);
+    assert.equal(all(f.get('review-table')).some(node=>node.textContent==='Repetida'),false);
+    f.click('review-undo');await settle();
+    assert.deepEqual(f.calls.find(([kind])=>kind==='reviewUndo')[1],{reviewId:'resolved'});
+    assert.equal(all(f.get('review-table')).filter(node=>node.textContent==='Repetida').length,2);
+  }finally{f.restore();}
+});

@@ -4,7 +4,7 @@ import { createGeneratedReviewView } from '../.out/renderer/generated-review-vie
 
 class Element extends EventTarget {
   constructor(tag = 'div') { super(); this.tagName = tag; }
-  children = []; attrs = {}; textContent = ''; value = ''; disabled = false; hidden = false; open = false;
+  children = []; attrs = {}; dataset = {}; textContent = ''; value = ''; disabled = false; hidden = false; open = false;
   setAttribute(key, value) { this.attrs[key] = String(value); }
   append(...children) { for (const child of children) { child.parentElement = this; this.children.push(child); } }
   replaceChildren(...children) {
@@ -190,5 +190,91 @@ test('small fixes S1: the second copy of a repeated track stays selected and is 
     assert.equal(f.get('review-position').value, '4');
     f.get('review-position').value = '1'; f.get('review-position-move-3').dispatchEvent(new Event('click'));
     assert.deepEqual(sent, [['move', 'a', 1, 2], ['moveTo', 'a', 1, 3]]);
+  } finally { f.restore(); }
+});
+// T5 (S3): the compact replacement panel, its loading state and its Spanish copy.
+function candidateFixture(patch = {}, playing = new Set()) {
+  const previous = globalThis.document;
+  globalThis.document = { createElement: tag => new Element(tag), activeElement: null };
+  const calls = []; const root = new Element(); const played = [];
+  const listed = [{ id: 'a', title: 'Track a', artist: 'DJ' }, { id: 'b', title: 'Ghostbusters', artist: 'Ray Parker Jr.' }, { id: 'c', title: 'Track c', artist: 'DJ' }];
+  const candidate = (id, bpm) => ({ track: { id, title: `Spare ${id}`, artist: 'Other', bpm, key: '8A', energy: 5, duration: 200 }, transitions: [{ from: 1, to: 2, before: 0.95, after: 0.9 }, { from: 2, to: 3, before: 0.93, after: 0.91 }], removesDuplicate: true, duplicatesRemoved: 1 });
+  const controller = {
+    editable: true, pending: false, error: '', comparison: null, status: '', canUndo: false, canRedo: false, loading: '',
+    canListCandidates: true,
+    candidateList: { reviewId: 'one', trackId: 'b', position: 2, message: 'Solo es una vista previa; todavía no se ha aplicado nada.', candidates: [candidate('d', 121), candidate('e', 122), candidate('f', 123.5)] },
+    snapshot: { reviewId: 'one', tracks: listed, readiness: 'needs_review', warnings: [], blockers: [] },
+    details: { engineFacts: '', readinessSummary: '', protectedTrackIds: [], transitions: [], readinessChecks: [] },
+    load() {}, compare: id => calls.push(['compare', id]), candidates: id => calls.push(['candidates', id]), useCandidate: value => calls.push(['use', value.track.id]), closeCandidates: () => calls.push(['close']),
+    remove() {}, move() {}, moveTo() {}, replace() {}, undo() {}, redo() {}, ...patch,
+  };
+  const render = createGeneratedReviewView(root, controller, { canAct: () => true, play: track => played.push(track.id), isPlaying: id => playing.has(id) }); render();
+  const get = id => { const node = all(root).find(item => item.id === id); assert.ok(node, `Missing ${id}`); return node; };
+  return { root, controller, calls, played, render, get, restore: () => { globalThis.document = previous; } };
+}
+test('the replacement panel lists three candidates as a change with metadata, listen and «Usar»', () => {
+  const f = candidateFixture(); try {
+    const panel = f.get('review-candidates'); assert.equal(visible(panel), true);
+    assert.match(text(panel), /Reemplazar 02 · Ghostbusters/);
+    const items = all(panel).filter(node => node.tagName === 'li'); assert.equal(items.length, 3);
+    assert.match(text(items[0]), /121 BPM · 8A · E5 · 3:20/);
+    assert.match(text(items[2]), /123,5 BPM/);
+    assert.match(text(items[0]), /Sale Ghostbusters → Entra Spare d · Transiciones 1→2: 0,95 → 0,90 · 2→3: 0,93 → 0,91 · se quita 1 repetido/);
+    assert.match(text(f.get('review-candidate-use-1')), /^Usar/);
+    f.get('review-candidate-use-1').dispatchEvent(new Event('click'));
+    f.get('review-candidate-play-2').dispatchEvent(new Event('click'));
+    assert.match(f.get('review-candidate-play-2').attrs['aria-label'], /Escuchar Spare f/);
+    f.get('review-candidates-close').dispatchEvent(new Event('click'));
+    assert.deepEqual(f.calls, [['use', 'e'], ['close']]); assert.deepEqual(f.played, ['f']);
+  } finally { f.restore(); }
+});
+test('the selector offers «Reemplazar» for the chosen row once candidates are available', () => {
+  const f = candidateFixture({ candidateList: null }); try {
+    assert.equal(visible(f.get('review-candidates')), false);
+    const action = f.get('review-compare-0'); assert.equal(action.textContent, 'Reemplazar');
+    action.dispatchEvent(new Event('click')); assert.deepEqual(f.calls, [['candidates', 'a']]);
+  } finally { f.restore(); }
+});
+test('a loading line is shown while candidates or a comparison load', () => {
+  const f = candidateFixture({ candidateList: null, pending: true, loading: 'Buscando reemplazos…' }); try {
+    const loading = f.get('review-loading'); assert.equal(visible(loading), true);
+    assert.match(text(loading), /Buscando reemplazos…/); assert.equal(loading.attrs.role, 'status');
+    assert.equal(f.get('generated-review-controls').attrs['aria-busy'], 'true');
+    f.controller.pending = false; f.controller.loading = ''; f.render();
+    assert.equal(visible(loading), false); assert.equal(f.get('generated-review-controls').attrs['aria-busy'], 'false');
+  } finally { f.restore(); }
+});
+test('the replacement copy is Spanish and the English preview line is gone', () => {
+  const f = candidateFixture(); try {
+    const copy = text(f.root);
+    assert.doesNotMatch(copy, /Preview only|nothing has been applied|No eligible replacement/);
+    assert.match(copy, /Solo es una vista previa; todavía no se ha aplicado nada\./);
+    f.controller.candidateList = { ...f.controller.candidateList, candidates: [], message: 'Ninguna pista cumple las condiciones actuales. Retirarla acortará la lista.' }; f.render();
+    assert.match(text(f.get('review-candidates')), /Ninguna pista cumple las condiciones actuales/);
+  } finally { f.restore(); }
+});
+// PR #411 review: a doubtful candidate key carries the same compact marker as the table.
+test('a candidate with a doubtful key shows the compact marker with its tooltip and spoken sentence', () => {
+  const f = candidateFixture(); try {
+    const doubtful = { ...f.controller.candidateList.candidates[0], track: { ...f.controller.candidateList.candidates[0].track, keyDoubtful: true, keyEstimate: { edma: '9A', bgate: '9A' } } };
+    f.controller.candidateList = { ...f.controller.candidateList, candidates: [doubtful, ...f.controller.candidateList.candidates.slice(1)] }; f.render();
+    const items = all(f.get('review-candidates')).filter(node => node.tagName === 'li');
+    const markers = all(items[0]).filter(node => node.className === 'key-doubt'); assert.equal(markers.length, 1);
+    assert.equal(markers[0].attrs.title, 'Tonalidad dudosa: otro detector dice 9A');
+    assert.equal(markers[0].children[0].textContent, '⚠ 9A?'); assert.equal(markers[0].children[0].attrs['aria-hidden'], 'true');
+    assert.equal(markers[0].children[1].className, 'sr-only'); assert.equal(markers[0].children[1].textContent, 'Tonalidad dudosa: otro detector dice 9A');
+    const line = markers[0].parentElement; assert.equal(line.tagName, 'p');
+    assert.deepEqual(line.children.map(node => node.className === 'key-doubt' ? 'marker' : node.textContent), ['121 BPM · 8A', 'marker', ' · E5 · 3:20']);
+    assert.equal(all(items[1]).filter(node => node.className === 'key-doubt').length, 0);
+  } finally { f.restore(); }
+});
+// PR #411 review: the player observer in app.ts only refreshes buttons that carry data-track-id.
+test('candidate listen buttons carry the track id and title and start from the player state', () => {
+  const f = candidateFixture({}, new Set(['e'])); try {
+    const idle = f.get('review-candidate-play-0'); const playing = f.get('review-candidate-play-1');
+    assert.equal(idle.dataset.trackId, 'd'); assert.equal(idle.dataset.trackTitle, 'Spare d');
+    assert.equal(playing.dataset.trackId, 'e'); assert.equal(playing.dataset.trackTitle, 'Spare e');
+    assert.equal(idle.textContent, '▶'); assert.equal(idle.attrs['aria-label'], 'Escuchar Spare d');
+    assert.equal(playing.textContent, 'Ⅱ'); assert.equal(playing.attrs['aria-label'], 'Pausar Spare e');
   } finally { f.restore(); }
 });
