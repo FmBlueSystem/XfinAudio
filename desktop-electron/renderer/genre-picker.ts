@@ -78,3 +78,13 @@ export function validateGenreCatalog(value: unknown): GenreCatalog {
   if (typeof record.genreAvailable !== 'boolean') return invalid();
   return { groups, totalGenres: record.totalGenres, seedTitle: record.seedTitle ?? null, genreAvailable: record.genreAvailable };
 }
+/**
+ * S7: a catalog seeded with the opening track lists its own genre and the genres that mix with
+ * it in the `compatible` group (headless/genres.py `build_catalog`); every other genre is
+ * `distinct`. Without a seed, or for a genre the catalog does not list, the fit is unknown.
+ */
+export function genreFit(catalog: GenreCatalog | null, genre: string): 'compatible' | 'distinct' | null {
+  if (!catalog || catalog.seedTitle === null || !genre.trim()) return null;
+  for (const group of catalog.groups) if (group.genres.some((option) => sameGenre(option.name, genre))) return group.kind === 'compatible' ? 'compatible' : 'distinct';
+  return null;
+}

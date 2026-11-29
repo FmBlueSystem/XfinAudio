@@ -354,3 +354,8 @@ summary:focus-visible { outline: 2px solid var(--cyan); outline-offset: 5px; }
 .candidate-list { list-style: none; padding-left: 0 !important; display: grid; gap: 10px; }
 .candidate { display: grid; grid-template-columns: 1fr auto auto; align-items: center; column-gap: 8px; }
 .candidate > strong, .candidate > p { grid-column: 1; margin: 0; }
+/* S8/S10: the decade question and the generate progress line in Crear lista. */
+.era-choice { padding: 10px 12px; border: 1px solid var(--cyan); border-radius: 8px; }
+.era-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.prep-progress { display: flex; align-items: center; gap: 8px; }
+.prep-progress::before { content: ''; width: 9px; height: 9px; flex: 0 0 auto; border-radius: 50%; border: 2px solid var(--cyan); border-right-color: transparent; animation: operation-spin .9s linear infinite; }
