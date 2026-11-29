@@ -23,6 +23,7 @@ from xfinaudio.headless.serato_safety import opaque_id, source_identity
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.library.playlist_models import Playlist
 from xfinaudio.quality.dj_readiness import DjReadinessReport, build_dj_readiness_report
+from xfinaudio.quality.duplicate_tracks import find_duplicate_groups
 from xfinaudio.quality.recommendation_quality import RecommendationQualityReport, build_quality_report
 from xfinaudio.recommendation.controls import DJControls, preserved_control_paths
 from xfinaudio.recommendation.playlist_service import (
@@ -30,6 +31,7 @@ from xfinaudio.recommendation.playlist_service import (
     in_plan_period,
     insertion_positions,
     known_release_year,
+    ranked_replacements,
     recommendation_extended,
     recommendation_fitted,
     recommendation_inserted,
@@ -63,6 +65,8 @@ REVIEW_FIELDS = {
     "review.details": {"reviewId"},
     "review.resume": set(),
     "review.compare": {"reviewId", "trackId"},
+    "review.candidates": {"reviewId", "trackId"},
+    "review.resolve_duplicates": {"reviewId"},
     "review.drop": {"reviewId", "trackId"},
     "review.insert": {"reviewId", "trackId", "position"},
     "review.remove": {"reviewId", "trackId"},
@@ -94,6 +98,28 @@ ANALYSIS_PROFILE_FIELDS = (
     "tonal_profile",
 )
 ReviewState = tuple[PrepCopilotVariantApplicationResult, frozenset[str], dict[str, Any]]
+# How many ranked replacements `review.candidates` offers for one position.
+MAX_OFFERED_CANDIDATES = 3
+PREVIEW_MESSAGE = "Solo es una vista previa; todavía no se ha aplicado nada."
+NO_REPLACEMENT_MESSAGE = "Ninguna pista cumple las condiciones actuales. Retirarla acortará la lista."
+
+
+def _repeats(candidate: TrackRecord, others: list[TrackRecord]) -> bool:
+    """Whether *candidate* would be another version of a track among *others*."""
+    return any(find_duplicate_groups([candidate, other]) for other in others)
+
+
+def _repeated_count(tracks: list[TrackRecord]) -> int:
+    """How many tracks repeat an earlier one: every member of a group but its first."""
+    return sum(len(group.positions) - 1 for group in find_duplicate_groups(tracks))
+
+
+def duplicate_rows(tracks: list[TrackRecord]) -> list[dict[str, Any]]:
+    """The repeated groups of a list as 1-based positions and track ids, for the table."""
+    return [
+        {"positions": list(group.positions), "trackIds": [_public_track(tracks[p - 1])["id"] for p in group.positions]}
+        for group in find_duplicate_groups(tracks)
+    ]
 
 
 def _same_listed_track(recorded: TrackRecord, current: TrackRecord) -> bool:
@@ -580,6 +606,7 @@ class GeneratedReview:
         return {
             **self.base,
             **evidence(review, self.backend.plan),
+            "duplicateGroups": duplicate_rows(review.recommendation.ordered_tracks),
             "canUndo": bool(self.history),
             "canRedo": bool(self.future),
         }
@@ -894,8 +921,7 @@ class GeneratedReview:
         target = self._listed(review, track_id)
         if target in self._protected(review):
             raise BackendError("protected_track", "This track is protected by the set controls")
-        candidates = self._candidate_pool()
-        candidates, _ = _filter_tracks_for_variant(cast(PrepVariantName, review.variant_name), candidates, plan.intent)
+        candidates = self._variant_pool(review)
         proposed = recommendation_with_replacement(
             recommendation,
             target,
@@ -909,6 +935,142 @@ class GeneratedReview:
         # proposal would put in the list, so a candidate that changed while it was being
         # chosen is refused there with the same code as before.
         return target, proposed
+
+    def _variant_pool(self, review: PrepCopilotVariantApplicationResult) -> list[TrackRecord]:
+        """The candidate pool narrowed by the review's variant, as every replacement reads it."""
+        plan = self.backend.plan
+        assert plan is not None
+        candidates, _ = _filter_tracks_for_variant(
+            cast(PrepVariantName, review.variant_name), self._candidate_pool(), plan.intent
+        )
+        return candidates
+
+    def _ranked(
+        self,
+        recommendation: PlaylistRecommendation,
+        target: str,
+        pool: list[TrackRecord],
+        excluded: frozenset[str],
+        limit: int,
+    ) -> list[TrackRecord]:
+        """The best *limit* replacements for *target*, never another version of a listed track.
+
+        The ranking is `recommendation_with_replacement`'s own; this only drops the
+        candidates that would bring a repeat back into the list.
+        """
+        plan = self.backend.plan
+        assert plan is not None
+        ranked = ranked_replacements(
+            recommendation,
+            target,
+            pool,
+            spectral_cohesion=self.backend.preferences.spectral_cohesion(),
+            locked_paths=frozenset(plan.intent.required_paths),
+            excluded_paths=frozenset(plan.intent.excluded_paths) | excluded,
+            loudness_band=self.backend.preferences.loudness_band(),
+        )
+        others = [track for track in recommendation.ordered_tracks if track.path != target]
+        chosen: list[TrackRecord] = []
+        for candidate in ranked:
+            if len(chosen) == limit:
+                break
+            if not _repeats(candidate, others):
+                chosen.append(candidate)
+        return chosen
+
+    def _refuse_changed(self, tracks: list[TrackRecord], code_message: str) -> None:
+        """Refuse when a track this command would show or list changed on disk meanwhile."""
+        current = self._sources(frozenset(track.path for track in tracks), final=True)
+        if any(not self._same(self.sources.get(track.path), current.get(track.path)) for track in tracks):
+            raise BackendError("stale_review", code_message)
+
+    def _candidates(self, review: PrepCopilotVariantApplicationResult, track_id: Any) -> dict[str, Any]:
+        """Up to three ranked replacements for one row, each with the change it would make.
+
+        Read-only: nothing is applied and no revision is minted. ``review.swap`` applies
+        the one the DJ chooses, so the scores shown are the scores that edit produces.
+        """
+        recommendation = review.recommendation
+        target = self._listed(review, track_id)
+        if target in self._protected(review):
+            raise BackendError("protected_track", "This track is protected by the set controls")
+        ranked = self._ranked(recommendation, target, self._variant_pool(review), self.removed, MAX_OFFERED_CANDIDATES)
+        self._refuse_changed(ranked, "Candidate sources changed; prepare a current review")
+        ordered = recommendation.ordered_tracks
+        position = [track.path for track in ordered].index(target) + 1
+        repeated = _repeated_count(ordered)
+        offered = []
+        for candidate in ranked:
+            proposed = recommendation_swapped(
+                recommendation, target, candidate, spectral_cohesion=self.backend.preferences.spectral_cohesion()
+            )
+            removed = max(0, repeated - _repeated_count(proposed.ordered_tracks))
+            offered.append(
+                {
+                    "track": _public_track(candidate),
+                    # Transition t joins tracks t and t+1: only the two around the slot change.
+                    "transitions": [
+                        {
+                            "from": index,
+                            "to": index + 1,
+                            "before": recommendation.transition_scores[index - 1].total_score,
+                            "after": proposed.transition_scores[index - 1].total_score,
+                        }
+                        for index in (position - 1, position)
+                        if 1 <= index < len(ordered)
+                    ],
+                    "removesDuplicate": removed > 0,
+                    "duplicatesRemoved": removed,
+                }
+            )
+        return {
+            "reviewId": self.review_id,
+            "trackId": track_id,
+            "position": position,
+            "candidates": offered,
+            "message": PREVIEW_MESSAGE if offered else NO_REPLACEMENT_MESSAGE,
+        }
+
+    def _resolve_duplicates(self, review: PrepCopilotVariantApplicationResult) -> dict[str, Any]:
+        """Replace every repeat but the first of its group with its best candidate, in one step.
+
+        A protected member is the one kept when the group has one; a repeat that is
+        protected, or that no candidate can replace, stays and is reported.
+        """
+        recommendation = review.recommendation
+        groups = find_duplicate_groups(recommendation.ordered_tracks)
+        if not groups:
+            raise BackendError("no_duplicates", "This list has no repeated tracks")
+        protected = self._protected(review)
+        pool = self._variant_pool(review)
+        spectral = self.backend.preferences.spectral_cohesion()
+        proposed, replaced, kept = recommendation, [], []
+        for group in groups:
+            keep = next((path for path in group.paths if path in protected), group.paths[0])
+            for position, path, title in zip(group.positions, group.paths, group.titles, strict=True):
+                if path == keep:
+                    continue
+                best = (
+                    []
+                    if path in protected
+                    else self._ranked(proposed, path, pool, self.removed | frozenset(replaced), 1)
+                )
+                if not best:
+                    reason = "protected" if path in protected else "no_candidate"
+                    kept.append({"position": position, "title": title, "reason": reason})
+                    continue
+                proposed = recommendation_swapped(proposed, path, best[0], spectral_cohesion=spectral)
+                replaced.append(path)
+        if not replaced:
+            raise BackendError("no_candidates", "No eligible library track can replace the repeated tracks")
+        self._refuse_changed(proposed.ordered_tracks, "Proposed sources changed; prepare a current review")
+        assessed = self._assess(proposed)
+        self.verify(self.review_id)
+        # Every replacement is one edit: one undo step restores the list with its repeats.
+        self._remember(self.history)
+        self.future.clear()
+        self._publish(assessed, self.removed | frozenset(replaced), dict(self.base))
+        return {**self.details(), "duplicates": {"replaced": len(replaced), "kept": kept}}
 
     def _listed(self, review: PrepCopilotVariantApplicationResult, track_id: Any) -> str:
         """The path of a track this review's list holds, or the edit's own refusal."""
@@ -1170,6 +1332,10 @@ class GeneratedReview:
             return self._extend(review, params["targetTrackCount"])
         if method == "review.fit_period":
             return self._fit_period(review, params["yearMin"], params["yearMax"])
+        if method == "review.candidates":
+            return self._candidates(review, params["trackId"])
+        if method == "review.resolve_duplicates":
+            return self._resolve_duplicates(review)
         removed = None
         entering = None
         if method == "review.reorder":
@@ -1229,9 +1395,7 @@ class GeneratedReview:
                     "qualityScore": assessed.quality_report.average_transition_score,
                     **evidence(assessed, None),
                 },
-                "message": "Preview only; nothing has been applied."
-                if replacement
-                else "No eligible replacement passed the current constraints. Removing will shorten the set.",
+                "message": PREVIEW_MESSAGE if replacement else NO_REPLACEMENT_MESSAGE,
             }
         # Only an applied edit becomes history; a refused or stale one leaves the stacks untouched.
         self._remember(self.history)

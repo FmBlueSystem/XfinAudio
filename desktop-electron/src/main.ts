@@ -166,6 +166,9 @@ async function action(method:string,raw:unknown) {
     case 'reviewRemove':return run('review.remove',params);
     case 'reviewReplace':return run('review.replace',params);
     case 'reviewExtend':return run('review.extend',params);
+    case 'reviewCandidates':return run('review.candidates',params);
+    case 'reviewSwap':return run('review.swap',params);
+    case 'reviewResolveDuplicates':return run('review.resolve_duplicates',params);
     case 'reviewReorder':return run('review.reorder',params);
     case 'reviewUndo':return run('review.undo',params);
     case 'reviewRedo':return run('review.redo',params);

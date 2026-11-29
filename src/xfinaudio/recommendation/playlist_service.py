@@ -321,7 +321,75 @@ def recommendation_with_replacement(
     paths = [item.path for item in recommendation.ordered_tracks]
     if removed_path not in paths:
         return recommendation
+    recommendation, ranked, scoring_config = _ranked_replacements(
+        recommendation,
+        removed_path,
+        candidates,
+        spectral_cohesion=spectral_cohesion,
+        locked_paths=locked_paths,
+        excluded_paths=excluded_paths,
+        loudness_band=loudness_band,
+    )
+    if not ranked:
+        return recommendation_without_paths(
+            recommendation, frozenset({removed_path}), spectral_cohesion=spectral_cohesion
+        )
+    replacement = ranked[0]
+    index = paths.index(removed_path)
+    remaining = [item for item in recommendation.ordered_tracks if item.path != removed_path]
+    ordered_tracks = [*remaining[:index], replacement, *remaining[index:]]
+    transition_scores = _score_ordered_tracks(ordered_tracks, scoring_config)
+    return recommendation.model_copy(
+        update={
+            "ordered_tracks": ordered_tracks,
+            "transition_scores": transition_scores,
+            "total_score": sum(score.total_score for score in transition_scores),
+        }
+    )
 
+
+def ranked_replacements(
+    recommendation: PlaylistRecommendation,
+    removed_path: str,
+    candidates: list[TrackRecord],
+    *,
+    spectral_cohesion: float = 0.0,
+    locked_paths: frozenset[str] = frozenset(),
+    excluded_paths: frozenset[str] = frozenset(),
+    loudness_band: LoudnessBand | None = None,
+) -> list[TrackRecord]:
+    """Every track `recommendation_with_replacement` could put in the slot, best fit first.
+
+    The eligibility and the slot fit are that edit's own, so the first entry is
+    exactly the replacement it would choose; equal fits keep the pool's order.
+    An unknown path has no slot and no candidates.
+    """
+    if removed_path not in {item.path for item in recommendation.ordered_tracks}:
+        return []
+    _, ranked, _ = _ranked_replacements(
+        recommendation,
+        removed_path,
+        candidates,
+        spectral_cohesion=spectral_cohesion,
+        locked_paths=locked_paths,
+        excluded_paths=excluded_paths,
+        loudness_band=loudness_band,
+    )
+    return ranked
+
+
+def _ranked_replacements(
+    recommendation: PlaylistRecommendation,
+    removed_path: str,
+    candidates: list[TrackRecord],
+    *,
+    spectral_cohesion: float,
+    locked_paths: frozenset[str],
+    excluded_paths: frozenset[str],
+    loudness_band: LoudnessBand | None,
+) -> tuple[PlaylistRecommendation, list[TrackRecord], TransitionScoringConfig]:
+    """The edit pool's recommendation, its eligible candidates by slot fit, and the scoring."""
+    paths = [item.path for item in recommendation.ordered_tracks]
     playlist_paths = set(paths)
     pool = _edit_pool(
         recommendation,
@@ -343,25 +411,13 @@ def recommendation_with_replacement(
         and candidate.metadata_status == "complete"
         and _beats_neighbours(candidate, (left_neighbor, right_neighbor))
     ]
-    if not eligible:
-        return recommendation_without_paths(
-            recommendation, frozenset({removed_path}), spectral_cohesion=spectral_cohesion
-        )
-
     scoring_config = transition_scoring_config(recommendation.strategy.weights, spectral_cohesion=spectral_cohesion)
-    replacement = max(
-        eligible, key=lambda candidate: _slot_fit(candidate, left_neighbor, right_neighbor, scoring_config)
+    # A stable sort on the negated fit keeps the first of equal fits first, exactly the
+    # candidate `max` picked before this ranking existed.
+    ranked = sorted(
+        eligible, key=lambda candidate: -_slot_fit(candidate, left_neighbor, right_neighbor, scoring_config)
     )
-    remaining = [item for item in recommendation.ordered_tracks if item.path != removed_path]
-    ordered_tracks = [*remaining[:index], replacement, *remaining[index:]]
-    transition_scores = _score_ordered_tracks(ordered_tracks, scoring_config)
-    return recommendation.model_copy(
-        update={
-            "ordered_tracks": ordered_tracks,
-            "transition_scores": transition_scores,
-            "total_score": sum(score.total_score for score in transition_scores),
-        }
-    )
+    return recommendation, ranked, scoring_config
 
 
 def recommendation_extended(
