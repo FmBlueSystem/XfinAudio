@@ -140,6 +140,7 @@ def test_exact_two_percent_through_segment_tempos_is_not_variable() -> None:
 
     result = segment_tempos([(0.0, 99), (60.0, 100)], (120.0, 101.0))
     assert result == ((99.0, 100.0, 101.0), 2.0)
+    assert result is not None
     assert SeratoBeatgrid(marker_count=3, terminal_bpm=101.0, spread_percent=result[1]).is_variable_tempo is False
 
 
