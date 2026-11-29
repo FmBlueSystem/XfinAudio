@@ -67,6 +67,10 @@ For playlists at or below `exact_limit`, the optimizer uses Held-Karp dynamic pr
 
 For larger playlists, the optimizer uses deterministic greedy initialization followed by 2-opt local improvement. Ties are resolved by track path so repeated runs return the same order.
 
+While an energy arc is traced, a transition whose harmonic component is `0.0` (a key clash) costs the optimizer an extra `arc_weight + KEY_CLASH_MARGIN` (`2.0` at the default weight). That is more than one slot's arc bonus can differ between two candidates plus the full range of the next transition score, so a harmonically compatible candidate wins whenever the pool offers one. The charge is finite: a clash is still played when nothing compatible exists. Reported transition scores never include it.
+
+`recommend_playlist` keeps a sized set (`target_count` or `target_duration_minutes`) with an opening -- the first manually ordered track, else `start_path` -- inside one 15 % BPM band that contains the opening (`bpm_band.anchored_band`). Tempos are folded onto the opening's octave with the same helper readiness uses for «Rango de BPM», so the two never disagree. Of the bands that contain the opening, the one holding the most candidates wins. When the band leaves the set short, the call is repeated without it and the longer result is returned, so the band never costs a track. With no opening, or no size, nothing changes.
+
 ## Non-goals and limitations
 
 - No key detection, general BPM detection, rendering, mixing, exports, Serato integration, or UI surfacing of the informative axes.

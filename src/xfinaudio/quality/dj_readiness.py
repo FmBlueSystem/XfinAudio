@@ -20,6 +20,7 @@ from xfinaudio.library.models import TrackRecord
 from xfinaudio.metadata.tempo import is_valid_bpm
 from xfinaudio.quality.duplicate_tracks import find_duplicate_groups, format_duplicate_detail
 from xfinaudio.quality.recommendation_quality import RecommendationQualityReport
+from xfinaudio.recommendation.bpm_band import MAX_SET_BPM_DRIFT_PERCENT, drift_percent, nearest_octave
 from xfinaudio.recommendation.camelot import score_camelot_transition
 from xfinaudio.recommendation.playlist_service import MAX_ADJACENT_BPM_DIFFERENCE_PERCENT, PlaylistRecommendation
 from xfinaudio.recommendation.scoring import bpm_difference_percent, effective_energy_delta
@@ -55,12 +56,6 @@ _MAX_NAMED_SHORT_TRACKS = 5
 # extended and club mixes (5-10 min) stay quiet; a set made of long mixes (median
 # over 12:00) stays quiet too, mirroring the all-edits rule above.
 LONG_TRACK_MIN_SECONDS = 720.0
-
-# Overall BPM drift (T10): a list walked from 115.7 to 149.8 BPM (29 %) with
-# every neighbour step under 5 %, so the adjacent check never saw it. 15 % is
-# about one genre band (house 120-128, techno 125-140 spans ~12 %): a deliberate
-# ramp inside a genre stays quiet, a drift into another genre's tempo is named.
-MAX_SET_BPM_DRIFT_PERCENT = 15.0
 
 # A clash is a neighbour pair whose keys score 0 under ``score_camelot_transition``.
 _MAX_NAMED_KEY_CLASHES = 5
@@ -318,10 +313,9 @@ def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
         )
     # Half, double and quarter tempos fold onto the octave nearest the set's median tempo.
     reference = sorted(bpms)[len(bpms) // 2]
-    folded = [_nearest_octave(bpm, reference) for bpm in bpms]
+    folded = [nearest_octave(bpm, reference) for bpm in bpms]
     lowest, highest = min(folded), max(folded)
-    # Multiply before dividing so a 100 → 115 walk reads exactly 15 %, not 15.000000000000002.
-    drift = (highest - lowest) * 100 / lowest
+    drift = drift_percent(lowest, highest)
     span = (
         f"{_above_threshold_text(drift, MAX_SET_BPM_DRIFT_PERCENT)} % a lo largo del set "
         f"({_bpm_range_text(lowest, highest, drift > MAX_SET_BPM_DRIFT_PERCENT)})"
@@ -340,11 +334,6 @@ def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
         status="ready",
         detail=f"El BPM varía {span}, dentro del {MAX_SET_BPM_DRIFT_PERCENT:.0f} %",
     )
-
-
-def _nearest_octave(bpm: float, reference: float) -> float:
-    """``bpm`` times 2^k, k in -2..2, whichever lies closest (in ratio) to ``reference``."""
-    return min((bpm * 2.0**k for k in range(-2, 3)), key=lambda candidate: abs(math.log(candidate / reference)))
 
 
 def _bpm_range_text(lowest: float, highest: float, above: bool) -> str:

@@ -14,7 +14,9 @@ from pydantic import BaseModel, ConfigDict
 from xfinaudio.audio.loudness import is_complete_measurement
 from xfinaudio.audio.spectral_profile import ColorName, SpectralProfile
 from xfinaudio.library.models import TrackRecord
+from xfinaudio.metadata.tempo import is_valid_bpm
 from xfinaudio.quality.duplicate_tracks import RepeatIndex
+from xfinaudio.recommendation.bpm_band import anchored_band
 from xfinaudio.recommendation.controls import AppliedControls, DJControls, apply_controls, preserved_control_paths
 from xfinaudio.recommendation.energy_arc import traces_an_arc
 from xfinaudio.recommendation.loudness_policy import DEFAULT_LOUDNESS_BAND, LoudnessBand
@@ -1082,6 +1084,7 @@ def recommend_playlist(
     color_anchor_path: str | None = None,
     loudness_band: LoudnessBand = DEFAULT_LOUDNESS_BAND,
     arc_strategy: str | None = None,
+    anchor_bpm_band: bool = True,
 ) -> PlaylistRecommendation:
     """Recommend a playlist using a strategy profile and optional DJ controls.
 
@@ -1116,6 +1119,12 @@ def recommend_playlist(
     an explicit request, so a curve that `traces_an_arc` would not pick on its
     own (``chill`` holds a level rather than climbing) still applies when asked
     for by name.
+
+    ``anchor_bpm_band`` keeps a sized set with an opening inside the readiness
+    BPM band around that opening (`bpm_band.anchored_band`), so neighbour-sized
+    steps cannot walk it into another tempo. When the band leaves the set short
+    the call is repeated without it and the longer result wins: the band never
+    costs the DJ a track. With no opening, or no size, nothing changes.
     """
     strategy = (strategy_registry or default_strategy_registry()).get(str(strategy_name))
     controls = controls or DJControls()
@@ -1246,6 +1255,16 @@ def recommend_playlist(
         )
     manual_paths = {track.path for track in manual_prefix}
     remaining_tracks = [track for track in applied.candidate_tracks if track.path not in manual_paths]
+    band_anchor = _band_anchor(manual_prefix, applied) if anchor_bpm_band else None
+    sized = target_count is not None or target_duration_minutes is not None
+
+    def within_band(pool: list[TrackRecord]) -> list[TrackRecord]:
+        # Applied after each branch's own BPM gate, so that gate still counts and
+        # reports the tracks it drops as unplayable.
+        if band_anchor is None or not sized:
+            return pool
+        return anchored_band(pool, float(band_anchor.bpm or 0.0), keep_paths=preserved_control_paths(controls))
+
     start_path = applied.start_path if not manual_prefix else None
     if manual_prefix and applied.start_path not in (None, manual_prefix[0].path):
         warnings.append("start_path ignored because manual order prefix is applied")
@@ -1257,7 +1276,7 @@ def recommend_playlist(
         # Strategy-order strategies have a single sequencing stage (no separate optimizer
         # pass), so `sequenced_tracks` here already IS the final order — one gate call,
         # seeded with the manual anchor when present, validates the whole thing at once.
-        sequenced_tracks = _apply_terminal_constraints(remaining_tracks, start_path, applied.end_path)
+        sequenced_tracks = _apply_terminal_constraints(within_band(remaining_tracks), start_path, applied.end_path)
         if manual_prefix:
             sequenced_tracks, dropped_bpm_jump_count = _drop_generated_tracks_after_impossible_bpm_jumps(
                 [manual_prefix[-1], *sequenced_tracks]
@@ -1280,6 +1299,7 @@ def recommend_playlist(
         remaining_tracks, dropped_bpm_jump_count = _bpm_reachable_from(
             remaining_tracks, start_path, preserve_paths=preserved_control_paths(controls)
         )
+        remaining_tracks = within_band(remaining_tracks)
         expected_set_length = _expected_set_length(
             remaining_tracks, target_duration_minutes, played_seconds_per_track, target_count
         )
@@ -1422,6 +1442,24 @@ def recommend_playlist(
             f"Genre '{requested_genre.strip()}' left the set short: "
             f"{len(ordered_tracks)} track(s) for a slot that wants about {expected}"
         )
+    if band_anchor is not None and sized and _left_short(ordered_tracks, warnings):
+        unbanded = recommend_playlist(
+            tracks,
+            strategy_name,
+            controls=controls,
+            weights_override=weights_override,
+            strategy_registry=strategy_registry,
+            spectral_cohesion=spectral_cohesion,
+            target_count=target_count,
+            target_duration_minutes=target_duration_minutes,
+            played_seconds_per_track=played_seconds_per_track,
+            color_anchor_path=color_anchor_path,
+            loudness_band=loudness_band,
+            arc_strategy=arc_strategy,
+            anchor_bpm_band=False,
+        )
+        if len(unbanded.ordered_tracks) > len(ordered_tracks):
+            return unbanded
     transition_scores = _score_ordered_tracks(ordered_tracks, scoring_config, cache=_score_cache)
     warnings.extend(_spectral_jump_warnings(ordered_tracks))
 
@@ -1434,6 +1472,24 @@ def recommend_playlist(
         optimizer=optimizer,
         total_score=sum(score.total_score for score in transition_scores),
         replacement_policy=replacement_policy,
+    )
+
+
+def _band_anchor(manual_prefix: list[TrackRecord], applied: AppliedControls) -> TrackRecord | None:
+    """The opening the BPM band is measured from: the first manual track, else the start track."""
+    if manual_prefix:
+        opening: TrackRecord | None = manual_prefix[0]
+    else:
+        opening = next((track for track in applied.candidate_tracks if track.path == applied.start_path), None)
+    if opening is None or not is_valid_bpm(opening.bpm):
+        return None
+    return opening
+
+
+def _left_short(ordered_tracks: list[TrackRecord], warnings: list[str]) -> bool:
+    """Whether a sized set came back short of the slot it was asked to fill."""
+    return not ordered_tracks or any(
+        warning.startswith(("Duration shortfall", "Track count shortfall")) for warning in warnings
     )
 
 
