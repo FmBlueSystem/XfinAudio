@@ -8,7 +8,7 @@ test('the sidebar signs the app «by BlueSystemAudio» next to its name',async()
   assert.match(html,/Xfin<span class="brand-light">Audio<\/span>/,'the app keeps its name');
   assert.match(html,/<small class="brand-by">by <b class="brand-owner"><span class="brand-owner-blue">Blue<\/span>System<span class="brand-owner-light">Audio<\/span><\/b><\/small>/);
   const css=await read('../renderer/styles.css');
-  assert.match(css,/\.brand-owner-blue \{ color: #3b8cff; \}/);
+  assert.match(css,/\.brand-owner-blue \{ color: var\(--brand-blue\); \}/);assert.match(css,/--brand-blue: #3b8cff;/);
 });
 
 test('the About panel and the package carry the brand',async()=>{
