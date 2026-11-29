@@ -6,6 +6,7 @@ import importlib
 import logging
 import math
 import os
+import sqlite3
 import threading
 import time
 from collections.abc import Callable
@@ -196,7 +197,9 @@ class ProfileCompletion:
         # path -> (file identity, {stage: runs in which that stage found no profile}).
         # Only a reachable file counts, and invalidate() keeps it: a rescan does not
         # repair a damaged file, while a changed identity starts the count again.
-        self.decode_failures: dict[str, tuple[tuple[object, ...], dict[str, int]]] = {}
+        # It is loaded from and written through to the app-owned tracks.db, so the
+        # marker survives a restart.
+        self.decode_failures: dict[str, tuple[tuple[object, ...], dict[str, int]]] = self._load_decode_failures()
 
     def invalidate(self) -> None:
         self.failed.clear()
@@ -230,11 +233,31 @@ class ProfileCompletion:
         total = sum(count * measured.get(stage, fallback) for stage, count in pending.items() if count)
         return math.ceil(total)
 
+    def _load_decode_failures(self) -> dict[str, tuple[tuple[object, ...], dict[str, int]]]:
+        try:
+            return self.backend.repository.load_decode_failures()
+        except sqlite3.Error:
+            LOGGER.exception("Could not read the stored profile decode failures")
+            return {}
+
     def _note_failure(self, path: str, stage: str, identity: tuple[object, ...]) -> None:
         known, stages = self.decode_failures.get(path, (identity, {}))
         if known != identity:
             stages = {}
         self.decode_failures[path] = (identity, {**stages, stage: stages.get(stage, 0) + 1})
+        try:
+            self.backend.repository.record_decode_failure(path, stage, identity)
+        except sqlite3.Error:
+            # The in-memory count still holds for this process; only the restart memory is lost.
+            LOGGER.exception("Could not store the profile decode failure of %s", path)
+
+    def _clear_failure(self, path: str, stage: str) -> None:
+        known, failed_stages = self.decode_failures[path]
+        self.decode_failures[path] = (known, {k: v for k, v in failed_stages.items() if k != stage})
+        try:
+            self.backend.repository.clear_decode_failure(path, stage)
+        except sqlite3.Error:
+            LOGGER.exception("Could not clear the stored profile decode failure of %s", path)
 
     def _unanalyzable(self, records: list[TrackRecord], ready: set[str]) -> set[str]:
         """Not-ready tracks whose remaining stage keeps failing on the very same file."""
@@ -404,12 +427,8 @@ class ProfileCompletion:
                                 self.failed.add(str(path))
                                 if identity is not None and profile is None:
                                     self._note_failure(str(path), stage, identity)
-                            elif str(path) in self.decode_failures:
-                                known, failed_stages = self.decode_failures[str(path)]
-                                self.decode_failures[str(path)] = (
-                                    known,
-                                    {k: v for k, v in failed_stages.items() if k != stage},
-                                )
+                            elif stage in self.decode_failures.get(str(path), ((), {}))[1]:
+                                self._clear_failure(str(path), stage)
                             progress(done, ready, failed)
                         analyzed += len(futures)
                         # A cancelled batch measured unfinished decodes, so only a batch that

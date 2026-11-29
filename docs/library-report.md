@@ -30,8 +30,16 @@ The CSV has one `seccion` column and three sections:
 
 The profile status (`profiles.status`) sends an additive `unanalyzableCount`. A track counts there, and no
 longer in `pendingCount`, once the same analysis stage found no profile for the same file (same size and
-modification time) in 2 completion runs of the running app. One failed run can be a passing problem, so
+modification time) in 2 completion runs. One failed run can be a passing problem, so
 it stays pending; an unreachable file (an unplugged volume) never counts; a changed file starts again.
 The per-analysis pending counts still include these tracks, and «Completar / reintentar perfiles» still
 retries them. The status line shows `Perfiles: N pendientes · M fallidos · K no se pueden analizar`.
-The count lives in memory: after the app restarts, the first run shows these tracks as pending again.
+A run that finds the profile clears that analysis's count.
+
+The count is stored in the app's own `tracks.db`, in the table `profile_decode_failures` (one row per
+file path and analysis stage, with the file identity and the number of failed runs), so it survives a
+restart: right after the app starts, before any run, these tracks already show as «no se pueden
+analizar». Music files and Serato data are never touched. The table is added on open with
+`CREATE TABLE IF NOT EXISTS`, so the change is additive, idempotent and needs no schema version bump; an
+older app version ignores the table. (Before this, the count lived in memory and a restart showed the
+tracks as pending until 2 more runs had failed.)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ import pytest
 from xfinaudio.headless import profiles as profiles_module
 from xfinaudio.headless.profiles import ProfileCompletion
 from xfinaudio.library.scan_service import ScanCancellationToken
+from xfinaudio.library.track_repository import SCHEMA_VERSION, TrackRepository
 
 if TYPE_CHECKING:
     from xfinaudio.headless.backend import HeadlessBackend
@@ -49,9 +51,21 @@ class _Sink:
 class _Repository:
     """Persists a fake profile by writing the same field the library reader would store."""
 
-    def __init__(self, records: list[SimpleNamespace]) -> None:
+    def __init__(self, records: list[SimpleNamespace], store: TrackRepository | None = None) -> None:
         self.records = records
         self.saved: list[tuple[str, str]] = []
+        # The decode-failure marker lives in a real tracks.db when a test passes one.
+        self.store = store
+
+    def load_decode_failures(self) -> dict[str, tuple[tuple[object, ...], dict[str, int]]]:
+        return self.store.load_decode_failures() if self.store is not None else {}
+
+    def record_decode_failure(self, path: str, stage: str, identity: tuple[object, ...]) -> int:
+        return self.store.record_decode_failure(path, stage, identity) if self.store is not None else 0
+
+    def clear_decode_failure(self, path: str, stage: str) -> None:
+        if self.store is not None:
+            self.store.clear_decode_failure(path, stage)
 
     def _save(self, field: str, path: str, profile: object) -> bool:
         for record in self.records:
@@ -77,10 +91,10 @@ class _Repository:
 class _Backend:
     """The narrow surface ``ProfileCompletion`` reads from the headless backend."""
 
-    def __init__(self, records: list[SimpleNamespace], root: Path) -> None:
+    def __init__(self, records: list[SimpleNamespace], root: Path, store: TrackRepository | None = None) -> None:
         self.records = records
         self.roots = [root]
-        self.repository = _Repository(records)
+        self.repository = _Repository(records, store)
         self.editor = _Sink()
         self.live = _Sink()
         self.loudness = _Sink()
@@ -343,3 +357,167 @@ def test_a_replaced_file_is_pending_again_and_a_missing_file_never_counts_as_una
     for _ in range(2):
         gone.execute("profiles.complete", {}, ScanCancellationToken(), lambda event: None)
     assert (gone.status()["pendingCount"], gone.status()["unanalyzableCount"]) == (1, 0)
+
+
+def _counting_edge_stages(bad: str | None, decodes: list[str]) -> tuple:
+    """Like :func:`_failing_edge_stages`, and it records every edge decode it is asked for."""
+
+    def analyzer(stage: str) -> type:
+        class Analyzer:
+            def analyze(self, path: Path) -> SimpleNamespace | None:
+                if stage == "edge":
+                    decodes.append(Path(path).name)
+                    if Path(path).name == bad:
+                        return None
+                return SimpleNamespace(analysis_version=VERSION)
+
+        return Analyzer
+
+    return (
+        ("spectral", "spectral_profile", VERSION, analyzer("spectral")),
+        ("danceability", "danceability_profile", VERSION, analyzer("danceability")),
+        ("edge", "edge_spectral_profile", VERSION, analyzer("edge")),
+    )
+
+
+def _run(completion: ProfileCompletion) -> dict[str, Any]:
+    return completion.execute("profiles.complete", {}, ScanCancellationToken(), lambda event: None)["status"]
+
+
+def _stored_runs(db_path: Path) -> list[tuple[str, str, int]]:
+    with sqlite3.connect(db_path) as connection:
+        rows = connection.execute("SELECT path, stage, failed_runs FROM profile_decode_failures ORDER BY path, stage")
+        return [(Path(path).name, stage, runs) for path, stage, runs in rows]
+
+
+def _restarted(records: list[SimpleNamespace], root: Path, db_path: Path) -> ProfileCompletion:
+    """A new backend and service on the same tracks.db, as after an app restart."""
+    return _completion(_Backend(records, root, TrackRepository(db_path)))
+
+
+def test_the_unanalyzable_marker_survives_a_restart_and_the_track_is_still_retried_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    music = tmp_path / "music"
+    music.mkdir()
+    root, records = _library(music, 2)
+    db_path = tmp_path / "data" / "tracks.db"
+    decodes: list[str] = []
+    monkeypatch.setattr(profiles_module, "STAGES", _counting_edge_stages("1.flac", decodes))
+    monkeypatch.setattr(profiles_module, "dependencies_available", lambda: True)
+    first = _restarted(records, root, db_path)
+    _run(first)
+    before = _run(first)
+    assert (before["pendingCount"], before["unanalyzableCount"]) == (0, 1)
+
+    restarted = _restarted(records, root, db_path)
+    status = restarted.status()
+    # Right after the restart, with no run, the damaged file is still «no se puede analizar».
+    assert (status["readyCount"], status["pendingCount"], status["unanalyzableCount"]) == (1, 0, 1)
+    assert status["totalTracks"] == status["readyCount"] + status["pendingCount"] + status["unanalyzableCount"]
+
+    decodes.clear()
+    after = _run(restarted)
+    # «Completar / reintentar perfiles» still retries it with exactly one decode, and the count holds.
+    assert decodes == ["1.flac"]
+    assert (after["pendingCount"], after["unanalyzableCount"]) == (0, 1)
+    assert _stored_runs(db_path) == [("1.flac", "edge", 3)]
+
+
+def test_a_changed_file_identity_starts_the_stored_count_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    music = tmp_path / "music"
+    music.mkdir()
+    root, records = _library(music, 2)
+    db_path = tmp_path / "data" / "tracks.db"
+    monkeypatch.setattr(profiles_module, "STAGES", _counting_edge_stages("1.flac", []))
+    monkeypatch.setattr(profiles_module, "dependencies_available", lambda: True)
+    first = _restarted(records, root, db_path)
+    for _ in range(2):
+        _run(first)
+    assert _stored_runs(db_path) == [("1.flac", "edge", 2)]
+
+    (root / "1.flac").write_bytes(b"fLaC-re-encoded")
+    restarted = _restarted(records, root, db_path)
+    status = restarted.status()
+    assert (status["pendingCount"], status["unanalyzableCount"]) == (1, 0)
+    # One failed run of the new file is a first failure, not the third.
+    after = _run(restarted)
+    assert (after["pendingCount"], after["unanalyzableCount"]) == (1, 0)
+    assert _stored_runs(db_path) == [("1.flac", "edge", 1)]
+
+
+def test_a_successful_retry_clears_the_stored_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    music = tmp_path / "music"
+    music.mkdir()
+    root, records = _library(music, 2)
+    db_path = tmp_path / "data" / "tracks.db"
+    monkeypatch.setattr(profiles_module, "STAGES", _counting_edge_stages("1.flac", []))
+    monkeypatch.setattr(profiles_module, "dependencies_available", lambda: True)
+    first = _restarted(records, root, db_path)
+    for _ in range(2):
+        _run(first)
+
+    # The decoder now reads the file (a fixed codec): the retry finds the edge profile.
+    monkeypatch.setattr(profiles_module, "STAGES", _counting_edge_stages(None, []))
+    retried = _run(_restarted(records, root, db_path))
+    assert (retried["readyCount"], retried["pendingCount"], retried["unanalyzableCount"]) == (2, 0, 0)
+    assert _stored_runs(db_path) == []
+    assert _restarted(records, root, db_path).status()["unanalyzableCount"] == 0
+
+
+def _decode_failure_table(db_path: Path) -> bool:
+    with sqlite3.connect(db_path) as connection:
+        found = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'profile_decode_failures'"
+        ).fetchone()
+    return found is not None
+
+
+def test_the_marker_table_migration_runs_on_an_old_and_on_an_already_migrated_database(tmp_path: Path) -> None:
+    db_path = tmp_path / "tracks.db"
+    TrackRepository(db_path)
+    # A database the previous release wrote: same schema version, no marker table, one track.
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DROP TABLE profile_decode_failures")
+        connection.execute("INSERT INTO tracks (path, metadata_status) VALUES ('/music/a.flac', 'complete')")
+    assert not _decode_failure_table(db_path)
+
+    migrated = TrackRepository(db_path)
+    assert _decode_failure_table(db_path)
+    assert migrated.load_decode_failures() == {}
+    assert [record.path for record in migrated.list_tracks()] == ["/music/a.flac"]
+    migrated.record_decode_failure("/music/a.flac", "edge", ((1, 2), 3, 4, 5, 6, 7))
+
+    again = TrackRepository(db_path)
+    # Opening an already-migrated database keeps the stored marker and the schema version.
+    assert again.load_decode_failures() == {"/music/a.flac": (((1, 2), 3, 4, 5, 6, 7), {"edge": 1})}
+    assert [record.path for record in again.list_tracks()] == ["/music/a.flac"]
+    with sqlite3.connect(db_path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    # An additive table needs no version bump, so no pre-migration copy is written.
+    assert list(tmp_path.glob("*.bak")) == []
+
+
+def test_a_malformed_stored_marker_row_never_stops_the_backend_from_starting(tmp_path: Path) -> None:
+    from xfinaudio.headless.backend import HeadlessBackend
+
+    data = tmp_path / "data"
+    data.mkdir()
+    music = tmp_path / "music"
+    music.mkdir()
+    track = music / "a.flac"
+    track.write_bytes(b"fLaC")
+    repository = TrackRepository(data / "tracks.db")
+    repository.record_decode_failure("/m/ok.flac", "edge", ((1, 2), 3, 4, 5, 6, 7))
+    with sqlite3.connect(data / "tracks.db") as connection:
+        connection.execute("INSERT INTO tracks (path, metadata_status) VALUES (?, 'complete')", (str(track),))
+        # A non-integer run count for a real library track: unreadable, so it must be skipped.
+        connection.execute(
+            "INSERT INTO profile_decode_failures VALUES (?, 'edge', '[[1, 2], 3, 4, 5, 6, 7]', 'abc')", (str(track),)
+        )
+
+    backend = HeadlessBackend(data)
+
+    # Only the readable row is loaded; the malformed one is skipped instead of failing startup.
+    assert backend.profiles.decode_failures == {"/m/ok.flac": (((1, 2), 3, 4, 5, 6, 7), {"edge": 1})}
+    assert backend.profiles.status()["unanalyzableCount"] == 0

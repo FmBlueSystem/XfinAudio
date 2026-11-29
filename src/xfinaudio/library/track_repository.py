@@ -737,6 +737,59 @@ class TrackRepository:
                     result[row["path"]] = (row["file_mtime_ns"], row["file_size_bytes"])
         return result
 
+    def load_decode_failures(self) -> dict[str, tuple[tuple[object, ...], dict[str, int]]]:
+        """Return path -> (file identity, {stage: failed completion runs}) for the profile marker.
+
+        This is the app's own bookkeeping, never data read from or written to the audio file.
+        """
+        result: dict[str, tuple[tuple[object, ...], dict[str, int]]] = {}
+        with self._connect() as connection:
+            for row in connection.execute(
+                "SELECT path, stage, file_identity_json, failed_runs FROM profile_decode_failures ORDER BY path, stage"
+            ):
+                runs = row["failed_runs"]
+                try:
+                    identity = _identity_from_json(row["file_identity_json"])
+                    if type(runs) is not int or runs <= 0:
+                        raise ValueError("A failed run count is a positive integer")
+                except (TypeError, ValueError, RecursionError):
+                    # A malformed row is skipped, never allowed to stop loading the others.
+                    LOGGER.warning("Skipping an unreadable profile decode failure row for %s", row["path"])
+                    continue
+                known, stages = result.get(row["path"], (identity, {}))
+                if known != identity:
+                    # Rows for one path always share one identity; a mismatch is unreadable state.
+                    continue
+                result[row["path"]] = (identity, {**stages, row["stage"]: runs})
+        return result
+
+    def record_decode_failure(self, path: str, stage: str, identity: tuple[object, ...]) -> int:
+        """Count one more failed run of ``stage`` for this file; a different identity starts again."""
+        identity_json = json.dumps(identity)
+        with self._connect() as connection:
+            # A replaced or re-encoded file has a new identity, so every stage count resets.
+            connection.execute(
+                "DELETE FROM profile_decode_failures WHERE path = ? AND file_identity_json != ?",
+                (path, identity_json),
+            )
+            connection.execute(
+                """
+                INSERT INTO profile_decode_failures (path, stage, file_identity_json, failed_runs)
+                VALUES (?, ?, ?, 1)
+                ON CONFLICT(path, stage) DO UPDATE SET failed_runs = failed_runs + 1
+                """,
+                (path, stage, identity_json),
+            )
+            row = connection.execute(
+                "SELECT failed_runs FROM profile_decode_failures WHERE path = ? AND stage = ?", (path, stage)
+            ).fetchone()
+        return int(row["failed_runs"])
+
+    def clear_decode_failure(self, path: str, stage: str) -> None:
+        """Forget the failure count of ``stage`` once a run found its profile."""
+        with self._connect() as connection:
+            connection.execute("DELETE FROM profile_decode_failures WHERE path = ? AND stage = ?", (path, stage))
+
     def refresh_post_metadata_identity(self, path: str) -> bool:
         """Refresh shared identity after a supported-format metadata write without touching profiles.
 
@@ -1027,6 +1080,19 @@ class TrackRepository:
         with contextlib.suppress(sqlite3.OperationalError):
             connection.execute("ALTER TABLE tracks ADD COLUMN release_year INTEGER")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_tracks_metadata_status ON tracks (metadata_status)")
+        # Additive and idempotent: the «no se pueden analizar» marker of profile completion.
+        # It needs no schema version bump; an older app ignores the extra table.
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS profile_decode_failures (
+                path TEXT NOT NULL,
+                stage TEXT NOT NULL,
+                file_identity_json TEXT NOT NULL,
+                failed_runs INTEGER NOT NULL CHECK(failed_runs > 0),
+                PRIMARY KEY (path, stage)
+            )
+            """
+        )
 
     def _connect(self) -> AbstractContextManager[sqlite3.Connection]:
         return database_connection(self.db_path)
@@ -1150,6 +1216,18 @@ class TrackRepository:
             ),
             key_estimate=_deserialize_key_estimate(row["key_estimate_json"], path=row["path"]),
         )
+
+
+def _identity_from_json(value: str) -> tuple[object, ...]:
+    """Rebuild the nested-tuple file identity that JSON stored as nested lists."""
+
+    def freeze(item: object) -> object:
+        return tuple(freeze(part) for part in item) if isinstance(item, list) else item
+
+    identity = freeze(json.loads(value))
+    if not isinstance(identity, tuple):
+        raise ValueError("A file identity is a list")
+    return identity
 
 
 def _tempo_fields(row: sqlite3.Row | Mapping[str, Any]) -> dict[str, Any]:
