@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from xfinaudio.library.models import TrackRecord
 from xfinaudio.recommendation.camelot import BoostRule
-from xfinaudio.recommendation.energy_arc import arc_targets
+from xfinaudio.recommendation.energy_arc import arc_scale, arc_targets
 from xfinaudio.recommendation.scoring import (
     DEFAULT_SCORING_CONFIG,
     VARIABLE_TEMPO_BPM_ALLOWANCE_PERCENT,
@@ -34,6 +34,11 @@ from xfinaudio.recommendation.scoring import (
 # for sitting at the wrong energy. Low enough that a harmonically broken pair
 # never wins on shape alone; high enough to break the tie between two equally
 # playable candidates, which is what produced flat sets.
+#
+# "Low enough" holds only because energy is normalised over at least three
+# levels (`energy_arc.arc_scale`). Normalised over a one-level domain, one step
+# was worth about the whole weight per slot against the ~0.26 a full key clash
+# costs, and peak-time sets chained clashing tracks to stay one level higher.
 ARC_WEIGHT = 1.0
 
 
@@ -76,9 +81,9 @@ def _arc_bonuses(
     if not levels:
         return None
     lowest, highest = min(levels), max(levels)
-    span = highest - lowest
-    if span == 0:
+    if highest == lowest:
         return None
+    floor, span = arc_scale(lowest, highest, arc_strategy)
 
     # The anchor holds slot zero, so the shape builds from wherever it sits
     # rather than asking for an opening the DJ's pick cannot provide. Clamped
@@ -87,7 +92,7 @@ def _arc_bonuses(
     if start_path is not None:
         anchor = next((track for track in tracks if track.path == start_path), None)
         if anchor is not None and anchor.energy_level is not None:
-            start_at = min(max((anchor.energy_level - lowest) / span, 0.0), 1.0)
+            start_at = min(max((anchor.energy_level - floor) / span, 0.0), 1.0)
 
     played = max(1, min(arc_length or len(tracks), len(tracks)))
     shape = arc_targets(arc_strategy, length=played, start_at=start_at)
@@ -100,7 +105,7 @@ def _arc_bonuses(
         if track.energy_level is None:
             bonuses.append([0.0] * len(tracks))
             continue
-        position_value = (track.energy_level - lowest) / span
+        position_value = (track.energy_level - floor) / span
         bonuses.append([arc_weight * (1.0 - abs(position_value - target)) for target in targets])
     return bonuses
 
@@ -615,12 +620,12 @@ def _lazy_arc_bonus(
     if not levels or weight <= 0:
         return lambda _index, _slot: 0.0
     lowest, highest = min(levels), max(levels)
-    span = highest - lowest
-    if span == 0:
+    if highest == lowest:
         return lambda _index, _slot: 0.0
+    floor, span = arc_scale(lowest, highest, strategy)
     start_at = None
     if root is not None and root.energy_level is not None:
-        start_at = min(max((root.energy_level - lowest) / span, 0.0), 1.0)
+        start_at = min(max((root.energy_level - floor) / span, 0.0), 1.0)
     shape = arc_targets(strategy, length=max(1, arc_length), start_at=start_at)
     memo: dict[tuple[int, int], float] = {}
 
@@ -632,7 +637,7 @@ def _lazy_arc_bonus(
                 memo[key] = 0.0
             else:
                 slot = min(slot_offset + local_slot, len(shape) - 1)
-                position = (level - lowest) / span
+                position = (level - floor) / span
                 memo[key] = weight * (1.0 - abs(position - shape[slot]))
         return memo[key]
 

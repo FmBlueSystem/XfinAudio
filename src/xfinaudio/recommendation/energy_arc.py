@@ -13,7 +13,9 @@ scores adherence to it alongside transition quality.
 
 Targets are normalized 0-1 rather than expressed as energy levels, so a set
 built from a pool that only spans levels 5-8 still traces the full shape within
-the range it actually has.
+the range it actually has. That range is measured over at least
+``MIN_ARC_SPAN_LEVELS`` levels (see ``arc_scale``): stretching one level across
+the whole curve made a single energy step outweigh a key clash.
 """
 
 from __future__ import annotations
@@ -27,6 +29,13 @@ _JOURNEY_END = 0.55
 # A journey has to climb noticeably above its opening to read as a build, even
 # when the anchor already sits high in the range the pool offers.
 _MIN_CLIMB = 0.4
+# The narrowest energy range the arc is normalised over. On a domain spanning
+# one level (E7-E8) the full curve sat across that single step, so every E8 slot
+# beat an E7 slot by about the whole arc weight -- more than three times what a
+# key clash costs a transition -- and peak-time sets chained clashing E8 tracks.
+# Over three levels one step is worth at most a third of the weight, the same
+# order as a clash, so the shape breaks ties again instead of overriding harmony.
+MIN_ARC_SPAN_LEVELS = 3
 
 
 def normalized_arc_position(index: int, length: int) -> float:
@@ -117,6 +126,33 @@ def arc_targets(strategy_name: str, *, length: int, start_at: float | None = Non
     return [min(1.0, shape(position, anchored)) for position in positions]
 
 
+# Shapes that climb to the top of the range or hold near it.
+_HIGH_SHAPES = (_journey, _ascending, _sustained_high)
+
+
+def arc_scale(lowest: float, highest: float, strategy_name: str) -> tuple[float, float]:
+    """Return the ``(floor, span)`` that energy levels are normalised against.
+
+    A domain spanning ``MIN_ARC_SPAN_LEVELS`` or more is returned untouched, so
+    such sets score exactly as before. A narrower one is widened to that span:
+
+    - shapes that climb to or hold the top (journey, warmup, build, peak time)
+      anchor it at the top, so the domain's highest level still meets the
+      curve's peak and the lower levels read as below it;
+    - every other shape (chill, flat holds, unknown) centres the domain, so a
+      low target keeps preferring the lowest level and a flat one stays
+      neutral -- anchoring chill at the bottom would put its 0.25 target above
+      the lowest level of a one-step domain and turn it upwards.
+    """
+    span = highest - lowest
+    if span >= MIN_ARC_SPAN_LEVELS:
+        return lowest, span
+    widen = MIN_ARC_SPAN_LEVELS - span
+    if _ARCS.get(strategy_name, _flat) in _HIGH_SHAPES:
+        return lowest - widen, MIN_ARC_SPAN_LEVELS
+    return lowest - widen / 2, MIN_ARC_SPAN_LEVELS
+
+
 def traces_an_arc(strategy_name: str) -> bool:
     """Return whether this strategy wants a shape rather than a held level.
 
@@ -126,4 +162,4 @@ def traces_an_arc(strategy_name: str) -> bool:
     return _ARCS.get(strategy_name, _flat) not in (_flat, _low_and_flat)
 
 
-__all__ = ["arc_targets", "normalized_arc_position", "traces_an_arc"]
+__all__ = ["MIN_ARC_SPAN_LEVELS", "arc_scale", "arc_targets", "normalized_arc_position", "traces_an_arc"]
