@@ -1,0 +1,37 @@
+# Library data report
+
+A read-only report of library data worth fixing by hand (S13):
+
+```bash
+python -m xfinaudio.headless.library_report --data-dir "<XfinAudio data folder>" --output informe-biblioteca.csv
+```
+
+`--output` is optional: without it the CSV is printed on screen. The file must not exist yet, so the
+command never replaces a file, and the library's own database files (`tracks.db` and its `-wal`, `-shm`,
+`-journal` and `.bak` companions) are refused under any alias. The database is opened with SQLite
+`mode=ro`; nothing else is written: no database change, no tag, no music file. The summary lines go to
+standard error, for example:
+
+```text
+Artistas casi iguales: 265 pares
+Género distinto a la carpeta: 2165 pistas
+Archivos que no se pueden analizar: 21 pistas (perfiles que faltan; si «Completar perfiles» todavía no corrió, están pendientes)
+```
+
+The CSV has one `seccion` column and three sections:
+
+| Section | Rule |
+|---|---|
+| `artistas casi iguales` | Two artist names written differently that the repeated-track rule of `quality/duplicate_tracks.py` treats as one artist (edit allowance: 0 under 6 characters, 1 from 6, 2 from 12). `tipo` is `error de escritura` (a typo, «Ray Partker Jr.» / «Ray Parker Jr.») or `mayúsculas, acentos o signos` («ABBA» / «Abba»). Names the normalizer shortens (a `feat.` credit) are credits, not spellings, and are left out; codes that differ only in digits (`DJE200101` / `DJE200105`) are not typos. Each row gives both track counts (`pistas`, `otras_pistas`) and one example path per name. |
+| `género distinto a la carpeta` | Only under a library root named `por_genero`: the first folder below it is the genre (`…/por_genero/<Genre>/…`). A track is listed when its genre tag names neither that folder nor one part of it; tags and folders are split on `,` and `&`, so `Disco, Funk & Soul` agrees with `Disco` and `Pop` with `Pop & Dance`. Tracks without a genre tag are not listed. Without such a root the summary says `no aplica`. |
+| `archivos que no se pueden analizar` | Tracks with a spectral, danceability or edge profile still missing (the edge profile only for tracks of 65 s or more), with the missing analyses in `analisis_que_faltan`. After «Completar perfiles» has run these are the files the analysis could not decode. |
+
+## «no se pueden analizar» in the app
+
+The profile status (`profiles.status`) sends an additive `unanalyzableCount`. A track counts there, and no
+longer in `pendingCount`, once the same analysis stage found no profile for the same file (same size and
+modification time) in 2 completion runs of the running app. One failed run can be a passing problem, so
+it stays pending; an unreachable file (an unplugged volume) never counts; a changed file starts again.
+The per-analysis pending counts still include these tracks, and «Completar / reintentar perfiles» still
+retries them. The status line shows `Perfiles: N pendientes · M fallidos · K no se pueden analizar`.
+The count lives in memory: after the app restarts, the first run shows these tracks as pending again.

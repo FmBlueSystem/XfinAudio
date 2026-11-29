@@ -388,6 +388,14 @@ python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" --o
 
 It shows both BPM values, the ratio, Serato's marker count and the file path. It opens the database read-only and writes no tag into music files; the only file it writes is the CSV named by `--output`. `--output` is optional (without it the list is printed on screen); the file must not exist yet, so the command never replaces a file, and the library's own database files are refused. See `docs/bpm-variable-and-review.md`.
 
+To list library data worth fixing by hand (near-identical artist names, genre tags that disagree with their `por_genero/<Genre>` folder, and files the profile analysis cannot decode), run the read-only report:
+
+```bash
+python -m xfinaudio.headless.library_report --data-dir "<XfinAudio data folder>" --output informe-biblioteca.csv
+```
+
+It prints Spanish summary lines and writes one CSV; like the BPM list it opens the database read-only, `--output` is optional and the file must not exist yet. See `docs/library-report.md`.
+
 ### Doubtful keys («Tonalidad dudosa»)
 
 The Mixed In Key key stays the authoritative key. As an advisory cross-check, the background profile job («Completar / reintentar perfiles») also estimates each track's key with essentia `KeyExtractor` (profiles `edma` and `bgate`), one track at a time, about 1 s per track, reading the audio only. A key is «dudosa» when the stored key equals neither estimate; unanalysed tracks are never doubtful. The library, the list editor and the opening-track picker then show a short mark next to the key, «8A ⚠ 9A?» (or «⚠ 9A/10B?» when the two estimates differ), on the same line so the row keeps its height; the full sentence «Tonalidad dudosa: otro detector dice 9A» is the hover tooltip and what a screen reader reads. In recommendations a pair with a doubtful key keeps 75% of its harmonic score, is never rejected and carries a warning. See `docs/key-doubt-warning.md`.
@@ -1106,6 +1114,14 @@ python -m xfinaudio.headless.bpm_review --data-dir "<carpeta de datos de XfinAud
 ```
 
 Muestra los dos BPM, la proporción, la cantidad de marcadores de Serato y la ruta del archivo. Abre la base de datos solo para leer y no escribe etiquetas en los archivos de música; el único archivo que escribe es el CSV indicado con `--output`. `--output` es opcional (sin esa opción la lista se muestra en pantalla); el archivo no debe existir, así que el comando nunca reemplaza un archivo, y rechaza los archivos de la base de datos de la biblioteca. Ver `docs/bpm-variable-and-review.md`.
+
+Para listar datos de la biblioteca que conviene corregir a mano (artistas casi iguales, géneros distintos a su carpeta `por_genero/<Género>` y archivos que el análisis de perfiles no puede leer), usa el informe de solo lectura:
+
+```bash
+python -m xfinaudio.headless.library_report --data-dir "<carpeta de datos de XfinAudio>" --output informe-biblioteca.csv
+```
+
+Muestra un resumen en español y escribe un CSV; como la lista de BPM, abre la base de datos solo para leer, `--output` es opcional y el archivo no debe existir. Ver `docs/library-report.md`.
 
 ### Tonalidad dudosa
 
