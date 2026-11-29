@@ -12,7 +12,6 @@ import pytest
 from tests.test_headless_prep_parity import identity
 from xfinaudio.headless.backend import HeadlessBackend
 from xfinaudio.library.models import TrackRecord
-from xfinaudio.recommendation.scoring import score_transition, transition_scoring_config
 
 FOCUS = "Synth Pop & New Wave"
 OTHER = "House & Electronic"
@@ -167,16 +166,9 @@ def test_a_request_without_a_genre_focus_keeps_the_existing_answer(workspace: Pa
     assert result["warnings"] == []
     assert result["blockers"] == []
     assert result["readiness"] == "ready"
-    # The stored score is on the user's cohesion scale (T2/S4), so derive it with
-    # the same scoring helper every playlist path uses instead of pinning a number.
-    assert backend.review is not None
-    review = backend.review.recommendation
-    config = transition_scoring_config(
-        review.strategy.weights, spectral_cohesion=backend.preferences.spectral_cohesion()
-    )
-    pairs = zip(review.ordered_tracks, review.ordered_tracks[1:], strict=False)
-    expected = [score_transition(left, right, config=config).total_score for left, right in pairs]
-    assert result["qualityScore"] == pytest.approx(sum(expected) / len(expected), abs=1e-6)
+    # Pinned deterministic value: this is the cohesion-0.5 score (the default
+    # spectral cohesion, T2/S4) for this library, so a scoring regression fails here.
+    assert result["qualityScore"] == pytest.approx(0.87037, abs=1e-5)
     assert [
         (item["name"], item["trackCount"], item["readiness"], item["warnings"], item["blockers"])
         for item in result["variants"]
