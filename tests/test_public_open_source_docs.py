@@ -123,6 +123,15 @@ def test_readme_loudness_disclosure_says_comments_are_never_changed() -> None:
         assert stale not in readme
 
 
+def test_loudness_docs_drop_old_comment_writing_wording() -> None:
+    readme = " ".join(read(README).split())
+    qa_loudness = " ".join(read(PROJECT_ROOT / "desktop-electron" / "QA_LOUDNESS_V7.md").split())
+    assert "loudness comment/tags" not in readme
+    assert "refreshing its loudness suffix" not in qa_loudness
+    assert "original format tags/comment policy" not in qa_loudness
+    assert "never written" in qa_loudness
+
+
 def test_readme_describes_current_optional_ai_without_release_overclaims() -> None:
     project = tomllib.loads(read(PROJECT_ROOT / "pyproject.toml"))["project"]
     text = read(README)

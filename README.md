@@ -181,7 +181,7 @@ Audio samples are not rewritten by this tag writer.
 **Loudness completeness:** for otherwise measurable inputs shorter than 60 seconds,
 the `too_short` partial status retains valid integrated LUFS and true peak but
 omits LRA. Such results cannot write the complete three-metric automatic loudness
-comment/tags. Inputs of at least 60 seconds remain eligible when all other validity
+tags. Inputs of at least 60 seconds remain eligible when all other validity
 checks pass. Below-gate input without measurable integrated loudness is rejected;
 a reported floor value is not accepted as a real LUFS measurement. Results stored with older analysis
 cache/tag schemas are no longer trusted as complete; re-analysis is needed.
