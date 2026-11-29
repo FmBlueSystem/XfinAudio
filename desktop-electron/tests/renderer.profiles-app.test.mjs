@@ -107,6 +107,10 @@ test('profile completion counts are independent from metadata completeness for u
  const unavailable=await fixture({completeProfiles:async()=>completion({status:profileStatus({state:'unavailable'}),completeCount:2,incompleteCount:0})});try{unavailable.click('profiles-retry');await settle();assert.match(unavailable.get('profiles-summary').textContent,/no disponibles/i);assert.equal(unavailable.get('profiles-error').hidden,true);assert.equal(unavailable.get('library-ready').textContent,'2');}finally{unavailable.restore();}
  const incompleteTracks=tracks.map((track,index)=>index?{...track,energy:null}:track);const profiled=await fixture({listLibrary:async()=>({tracks:incompleteTracks,count:2}),completeProfiles:async()=>completion({tracks:incompleteTracks,completeCount:1,incompleteCount:1})});try{profiled.click('profiles-retry');await settle();assert.match(profiled.get('profiles-summary').textContent,/completos: 2 de 2/i);assert.equal(profiled.get('profiles-error').hidden,true);assert.equal(profiled.get('library-ready').textContent,'1');}finally{profiled.restore();}
 });
+test('library status names undecodable tracks apart from the pending ones',async()=>{
+  const withBroken=await fixture({getProfileStatus:async()=>({...profileStatus({totalTracks:2,readyCount:1,spectralReadyCount:2,danceabilityReadyCount:2,edgeReadyCount:1,pendingCount:0,failedCount:1,estimatedRemainingSeconds:0}),unanalyzableCount:1})});
+  try{assert.match(withBroken.get('context-status-copy').textContent,/Perfiles: 0 pendientes · 1 fallidos · 1 no se pueden analizar/);}finally{withBroken.restore();}
+});
 test('library status adds the short-track count only when some tracks do not apply for edges',async()=>{
   const withShortTracks=await fixture({getProfileStatus:async()=>profileStatus({state:'complete',totalTracks:2,readyCount:2,spectralReadyCount:2,danceabilityReadyCount:2,edgeReadyCount:1,edgeNotApplicableCount:1,pendingCount:0})});
   try{assert.match(withShortTracks.get('context-status-copy').textContent,/Perfiles: 0 pendientes · 0 fallidos · 1 no aplican \(menos de 65 s\)/);}finally{withShortTracks.restore();}
