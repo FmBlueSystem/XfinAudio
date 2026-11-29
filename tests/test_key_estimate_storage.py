@@ -195,6 +195,8 @@ def test_status_counts_the_key_stage_and_the_job_runs_it_one_track_at_a_time(
     stages = (*profiles_module.STAGES[:3], ("key", "key_estimate", 1, KeyAnalyzer))
     monkeypatch.setattr(profiles_module, "STAGES", stages)
     monkeypatch.setattr(profiles_module, "dependencies_available", lambda: True)
+    # The fake KeyAnalyzer replaces essentia, so the key probe must not depend on it being installed.
+    monkeypatch.setattr(profiles_module, "key_dependencies_available", lambda: True)
     completion = ProfileCompletion(cast("HeadlessBackend", _Backend(records, root)))
     completion.max_workers = 2
 

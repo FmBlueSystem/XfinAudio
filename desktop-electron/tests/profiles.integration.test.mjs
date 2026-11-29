@@ -4,7 +4,8 @@ test('real Qt-free profile host cancels/drains then completes original profiles,
  const data=await realpath(await mkdtemp('/tmp/xfin-profiles-')),music=path.join(data,'audible');
  execFileSync(python,['-c',`import sys,pathlib,numpy as np,soundfile as sf\nfrom mutagen.flac import FLAC\nroot=pathlib.Path(sys.argv[1]);root.mkdir()\nrate=22050;t=np.arange(rate*70,dtype=np.float32)/rate;pulse=.2+.8*np.exp(-np.mod(t,.5)*15)\ny=(pulse*(np.sin(2*np.pi*120*t)+.2*np.sin(2*np.pi*240*t))).astype(np.float32)*.5\nfor index in range(3):\n p=root/f'audible-{index}.flac';sf.write(p,y,rate,subtype='PCM_16');tags=FLAC(p);tags.update({'title':f'Audible {index}','artist':'Synthetic','bpm':'120','initialkey':'8A','energylevel':'5'});tags.save()`,music]);
  // S4: the key stage runs only when essentia imports in the selected interpreter (CI installs it from requirements-headless).
- const keyAvailable=execFileSync(python,['-c','import importlib.util;print(importlib.util.find_spec("essentia") is not None)']).toString().trim()==='True';
+ // Same probe as key_dependencies_available(): a real import of essentia.standard, so a package whose native library fails to load counts as unavailable.
+ const keyAvailable=(()=>{try{execFileSync(python,['-c','import essentia.standard'],{stdio:'ignore'});return true;}catch{return false;}})();
  const hashes=async()=>Promise.all((await readdir(music)).sort().map(async name=>{const file=path.join(music,name);return [name,createHash('sha256').update(await readFile(file)).digest('hex'),(await stat(file,{bigint:true})).mtimeNs];})),before=await hashes();
  const start=()=>new PythonBridge(python,['-m','xfinaudio.headless','--data-dir',path.join(data,'state')],{...process.env,PYTHONPATH:path.join(root,'src')});let core=start(),jobId='';
  try{

@@ -383,10 +383,10 @@ Limits: Mixed In Key's `BEATGRID` holds a single tempo and does not set the flag
 To review tracks where Mixed In Key's BPM and Serato's grid BPM disagree as half/double (ratio 2 within 2%) or 2/3-3/2 (ratio 1.5 within 2%), run the read-only list:
 
 ```bash
-python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" [--output revisar-bpm.csv]
+python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" --output revisar-bpm.csv
 ```
 
-It shows both BPM values, the ratio, Serato's marker count and the file path. It opens the database read-only and writes no tag into music files; the only file it writes is the CSV named by `--output`. See `docs/bpm-variable-and-review.md`.
+It shows both BPM values, the ratio, Serato's marker count and the file path. It opens the database read-only and writes no tag into music files; the only file it writes is the CSV named by `--output`. `--output` is optional (without it the list is printed on screen); the file must not exist yet, so the command never replaces a file, and the library's own database files are refused. See `docs/bpm-variable-and-review.md`.
 
 ### Doubtful keys («Tonalidad dudosa»)
 
@@ -1098,10 +1098,10 @@ Límites: el `BEATGRID` de Mixed In Key guarda un solo tempo y no marca el tema;
 Para revisar los temas en que el BPM de Mixed In Key y el de la grilla de Serato no coinciden por doble/mitad (proporción 2 con margen del 2%) o por 2/3-3/2 (proporción 1,5 con margen del 2%), usa la lista de solo lectura:
 
 ```bash
-python -m xfinaudio.headless.bpm_review --data-dir "<carpeta de datos de XfinAudio>" [--output revisar-bpm.csv]
+python -m xfinaudio.headless.bpm_review --data-dir "<carpeta de datos de XfinAudio>" --output revisar-bpm.csv
 ```
 
-Muestra los dos BPM, la proporción, la cantidad de marcadores de Serato y la ruta del archivo. Abre la base de datos solo para leer y no escribe etiquetas en los archivos de música; el único archivo que escribe es el CSV indicado con `--output`. Ver `docs/bpm-variable-and-review.md`.
+Muestra los dos BPM, la proporción, la cantidad de marcadores de Serato y la ruta del archivo. Abre la base de datos solo para leer y no escribe etiquetas en los archivos de música; el único archivo que escribe es el CSV indicado con `--output`. `--output` es opcional (sin esa opción la lista se muestra en pantalla); el archivo no debe existir, así que el comando nunca reemplaza un archivo, y rechaza los archivos de la base de datos de la biblioteca. Ver `docs/bpm-variable-and-review.md`.
 
 ### Tonalidad dudosa
 

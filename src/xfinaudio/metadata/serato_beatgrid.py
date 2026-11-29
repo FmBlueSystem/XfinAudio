@@ -70,7 +70,10 @@ def parse_serato_beatgrid(raw_tags: dict[str, Any]) -> SeratoBeatgrid | None:
     if not 1 <= count <= _MAX_MARKERS or len(payload) < terminal + 8:
         return None
     (bpm,) = struct.unpack(">f", payload[terminal + 4 : terminal + 8])
-    terminal_bpm = round(float(bpm), 3) if math.isfinite(bpm) and bpm > 0 else None
+    terminal_bpm = round(float(bpm), 3) if math.isfinite(bpm) else None
+    if terminal_bpm is not None and terminal_bpm <= 0:
+        # A corrupt tiny BPM rounds to 0.0, which TrackRecord.serato_bpm (gt=0) rejects.
+        terminal_bpm = None
     return SeratoBeatgrid(marker_count=count, terminal_bpm=terminal_bpm)
 
 

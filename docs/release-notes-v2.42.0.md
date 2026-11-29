@@ -70,13 +70,15 @@ What changed:
 - A **read-only review list**:
 
   ```bash
-  python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" [--output revisar-bpm.csv]
+  python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" --output revisar-bpm.csv
   ```
 
   It lists tracks where Mixed In Key's BPM and Serato's grid BPM disagree as
   **`doble/mitad`** or **`2/3 o 3/2`**, so the DJ can listen to them. It opens the
   database with SQLite `mode=ro` and writes **no tag** into any music file; the
-  only write is the `--output` file.
+  only write is the `--output` file. `--output` is optional (without it the list
+  goes to the screen); the file must not exist yet, and the library's own
+  database files are refused, so the command never replaces a file.
 
 Details and limits: [docs/bpm-variable-and-review.md](bpm-variable-and-review.md).
 
@@ -143,6 +145,12 @@ columns start empty:
   (`essentia==2.1b6.dev1389`), because it is the only release with a CPython 3.12
   macOS arm64 wheel. It is a dev pre-release and the pin cannot float. It brings
   in `pyyaml` and `six`.
+- **Where essentia is installed.** The release ships wheels only (no sdist), for
+  CPython 3.12 and 3.13 on macOS (x86_64, arm64) and Linux x86_64. An environment
+  marker in `pyproject.toml` installs it only there
+  (`python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))`).
+  On Python 3.14, Windows or Linux aarch64 XfinAudio still installs without it, and
+  only the key stage is skipped (`keyAvailable: false`).
 - **The macOS floor rises to macOS 15 on Apple silicon.** The arm64 wheel is
   built with `minos 15.0`, and the app declares no `LSMinimumSystemVersion` of its
   own. There is **no Linux aarch64 wheel**.

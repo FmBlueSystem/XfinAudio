@@ -24,8 +24,11 @@
 ## Review list (read-only)
 
 ```bash
-python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" [--output revisar-bpm.csv]
+python -m xfinaudio.headless.bpm_review --data-dir "<XfinAudio data folder>" --output revisar-bpm.csv
 ```
+
+- `--output` is optional: leave it out to print the list to standard output.
+- The `--output` file must not exist yet. It is created exclusively, so an existing file is never replaced, and `tracks.db` and its `-wal`, `-shm`, `-journal` and `.bak` files are refused under any alias (symlink or relative path). Either case exits with code 2 and a Spanish message («No se guardó la lista: …»).
 
 - Lists tracks where Mixed In Key's BPM (`tracks.bpm`) and Serato's grid BPM (`tracks.serato_bpm`) are more than 2 % apart and `high / low` is 2 within 2 % (`doble/mitad`) or 1.5 within 2 % (`2/3 o 3/2`).
 - CSV columns: `tipo`, `bpm_mixed_in_key`, `bpm_serato`, `proporcion`, `marcadores_serato`, `artista`, `titulo`, `ruta`. Text cells are spreadsheet-escaped.

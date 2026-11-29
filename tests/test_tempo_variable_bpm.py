@@ -75,6 +75,16 @@ def test_missing_or_unreadable_serato_grid_leaves_tempo_unknown(extra: dict) -> 
     assert record.bpm == 120.0 and record.metadata_status == "complete"
 
 
+@pytest.mark.parametrize("tiny", [0.0001, 0.0004999])
+def test_tiny_positive_serato_bpm_does_not_abort_the_scan(tiny: float) -> None:
+    """A corrupt grid whose BPM rounds to 0.0 reads as no Serato BPM (PR #409 review)."""
+    record = scan_one({**BASE_TAGS, "SERATO_BEATGRID": [serato_beatgrid([(0.05, tiny)])]})
+
+    assert record.serato_bpm is None
+    assert record.tempo_marker_count == 1 and record.tempo_variable is False
+    assert record.bpm == 120.0 and record.metadata_status == "complete"
+
+
 def test_scan_reads_the_grid_whatever_the_key_case() -> None:
     record = scan_one({**BASE_TAGS, "serato_beatgrid": [serato_beatgrid([(0.0, 4), (9.0, 121.0)], newlines=False)]})
 

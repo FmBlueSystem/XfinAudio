@@ -15,6 +15,10 @@ tempo is right.
 The database is opened with SQLite ``mode=ro``: no migration, backup or write
 happens there, and no tag is written into any music file. The only write is the
 CSV file named by ``--output``; without it the list goes to standard output.
+That file must not exist yet: it is created exclusively, so the command never
+replaces a file, and the library's own database files (``tracks.db`` and its
+``-wal``, ``-shm``, ``-journal`` and ``.bak`` companions) are refused under any
+alias, such as a symlink or a relative path.
 """
 
 from __future__ import annotations
@@ -105,6 +109,31 @@ def review_rows(db_path: Path) -> list[dict[str, str]]:
     return rows
 
 
+def _is_library_file(output: Path, data_dir: Path) -> bool:
+    """Whether ``output`` resolves to ``tracks.db`` or one of its companion files."""
+    resolved = output.resolve()
+    if resolved.parent != data_dir.resolve():
+        return False
+    name = resolved.name
+    return (
+        name == "tracks.db"
+        or name in {"tracks.db-wal", "tracks.db-shm", "tracks.db-journal"}
+        or (name.startswith("tracks.db.") and name.endswith(".bak"))
+    )
+
+
+def _check_output(output: Path, data_dir: Path) -> None:
+    if _is_library_file(output, data_dir):
+        raise ReviewError(
+            f"No se guardó la lista: {output} es un archivo de la biblioteca de XfinAudio. "
+            "Elige otro nombre para el CSV."
+        )
+    if output.exists() or output.is_symlink():
+        raise ReviewError(
+            f"No se guardó la lista: {output} ya existe. Elige un archivo nuevo; este comando no reemplaza archivos."
+        )
+
+
 def write_rows(rows: list[dict[str, str]], stream: TextIO) -> None:
     writer = csv.DictWriter(stream, fieldnames=COLUMNS, lineterminator="\n")
     writer.writeheader()
@@ -130,7 +159,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output",
         type=Path,
-        help="Guarda la lista en este archivo CSV (UTF-8). Sin esta opción se muestra en pantalla.",
+        help=(
+            "Guarda la lista en este archivo CSV (UTF-8), que no debe existir: nunca se reemplaza un archivo. "
+            "Sin esta opción se muestra en pantalla."
+        ),
     )
     return parser
 
@@ -138,6 +170,8 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.output is not None:
+            _check_output(args.output, args.data_dir)
         rows = review_rows(args.data_dir / "tracks.db")
     except ReviewError as error:
         print(error, file=sys.stderr)
@@ -145,7 +179,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.output is None:
         write_rows(rows, sys.stdout)
     else:
-        with args.output.open("w", encoding="utf-8", newline="") as handle:
+        try:
+            # "x": exclusive create, so a file that appeared after the check is never replaced.
+            handle = args.output.open("x", encoding="utf-8", newline="")
+        except FileExistsError:
+            print(
+                f"No se guardó la lista: {args.output} ya existe. "
+                "Elige un archivo nuevo; este comando no reemplaza archivos.",
+                file=sys.stderr,
+            )
+            return 2
+        with handle:
             write_rows(rows, handle)
         print(f"{len(rows)} temas para revisar guardados en {args.output}", file=sys.stderr)
     return 0
