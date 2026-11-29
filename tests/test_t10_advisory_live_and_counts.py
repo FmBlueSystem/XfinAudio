@@ -163,7 +163,7 @@ def test_real_drift_is_still_flagged_next_to_a_half_tempo_track() -> None:
     tracks = [_track(i, bpm=b) for i, b in enumerate([110, 118, 126, 134, 140, 62])]
     check = _check(tracks, "Rango de BPM")
     assert check.status == "needs_review"
-    assert "de 110.0 a 140.0" in check.detail
+    assert "(de 110,0 a 140,0)" in check.detail
 
 
 def test_drift_text_never_rounds_onto_the_threshold() -> None:
@@ -173,11 +173,22 @@ def test_drift_text_never_rounds_onto_the_threshold() -> None:
     assert "un 15 %" not in check.detail
     assert "un 15,0001 % a lo largo del set" in check.detail
     assert "por encima del 15 %" in check.detail
+    # The range shows enough decimals to agree with the percentage: never «de 100,0 a 115,0».
+    assert "(de 100,0000 a 115,0001)" in check.detail
+    assert "." not in check.detail.split("(de ")[1].split(")")[0]
+
+
+def test_drift_range_never_reads_on_the_wrong_side_of_the_threshold() -> None:
+    tracks = [_track(i, bpm=b) for i, b in enumerate([100.04, 104, 108, 112, 115.04, 115.04])]
+    check = _check(tracks, "Rango de BPM")
+    assert check.status == "ready"
+    assert "(de 100,0 a 115,0)" in check.detail
 
 
 def test_drift_text_keeps_whole_percents_when_they_do_not_contradict() -> None:
     tracks = [_track(i, bpm=b) for i, b in enumerate([115.7, 120, 125, 130, 140, 149.8])]
-    assert "un 29 % a lo largo del set" in _check(tracks, "Rango de BPM").detail
+    detail = _check(tracks, "Rango de BPM").detail
+    assert "un 29 % a lo largo del set (de 115,7 a 149,8)" in detail
 
 
 def test_long_track_text_never_truncates_onto_the_threshold() -> None:
@@ -241,3 +252,40 @@ def test_a_malformed_variant_review_count_is_rejected(backend, value) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
     assert read_review(backend.data_dir) is None
+
+
+def _inject_source_check(monkeypatch, label: str) -> None:
+    from xfinaudio.headless import serato_source
+
+    original = serato_source.build_dj_readiness_report
+
+    def patched(*args, **kwargs):
+        report = original(*args, **kwargs)
+        extra = DjReadinessCheck(label=label, status="needs_review", detail="Inyectado")
+        return report.model_copy(
+            update={
+                "checks": [*report.checks, extra],
+                "status": "blocked" if report.status == "blocked" else "needs_review",
+                "review_count": report.review_count + 1,
+            }
+        )
+
+    monkeypatch.setattr(serato_source, "build_dj_readiness_report", patched)
+
+
+def test_headless_live_refuses_a_non_advisory_check_in_the_source_report(backend, monkeypatch) -> None:
+    _flag(monkeypatch, "_long_track_check", "Pistas muy largas")
+    review = backend.execute("prep.generate", {"targetTrackCount": 4, "name": "Source"})
+    _inject_source_check(monkeypatch, "Continuidad de energía")
+
+    with pytest.raises(BackendError, match="Resolve all readiness warnings before starting Live guidance"):
+        backend.execute("live.open", {"reviewId": review["reviewId"]})
+
+
+def test_headless_live_opens_when_the_source_report_adds_only_an_advisory_check(backend, monkeypatch) -> None:
+    review = backend.execute("prep.generate", {"targetTrackCount": 4, "name": "Advisory source"})
+    _inject_source_check(monkeypatch, "Compatibilidad armónica")
+
+    live = backend.execute("live.open", {"reviewId": review["reviewId"]})
+
+    assert live["candidates"]

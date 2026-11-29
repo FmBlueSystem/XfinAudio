@@ -113,7 +113,7 @@ def test_a_slow_drift_with_small_steps_needs_review() -> None:
 
     assert check.status == "needs_review"
     assert check.detail == (
-        "El BPM se aleja un 29 % a lo largo del set (de 115.7 a 149.8), por encima del 15 % — "
+        "El BPM se aleja un 29 % a lo largo del set (de 115,7 a 149,8), por encima del 15 % — "
         "exportación permitida; revisa si quieres ese cambio de tempo"
     )
 
@@ -124,7 +124,7 @@ def test_a_drift_under_the_line_is_ready() -> None:
     check = _check(tracks, DRIFT)
 
     assert check.status == "ready"
-    assert check.detail == "El BPM varía un 14 % a lo largo del set (de 120.0 a 137.0), dentro del 15 %"
+    assert check.detail == "El BPM varía un 14 % a lo largo del set (de 120,0 a 137,0), dentro del 15 %"
 
 
 def test_half_and_double_tempos_fold_before_measuring_the_drift() -> None:
@@ -133,4 +133,4 @@ def test_half_and_double_tempos_fold_before_measuring_the_drift() -> None:
     check = _check(tracks, DRIFT)
 
     assert check.status == "ready"
-    assert check.detail == "El BPM varía un 2 % a lo largo del set (de 124.0 a 126.0), dentro del 15 %"
+    assert check.detail == "El BPM varía un 2 % a lo largo del set (de 124,0 a 126,0), dentro del 15 %"

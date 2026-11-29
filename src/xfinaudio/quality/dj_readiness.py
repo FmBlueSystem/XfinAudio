@@ -324,7 +324,7 @@ def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
     drift = (highest - lowest) * 100 / lowest
     span = (
         f"un {_above_threshold_text(drift, MAX_SET_BPM_DRIFT_PERCENT)} % a lo largo del set "
-        f"(de {lowest:.1f} a {highest:.1f})"
+        f"({_bpm_range_text(lowest, highest, drift > MAX_SET_BPM_DRIFT_PERCENT)})"
     )
     if drift > MAX_SET_BPM_DRIFT_PERCENT:
         return DjReadinessCheck(
@@ -345,6 +345,17 @@ def _bpm_drift_check(recommendation: PlaylistRecommendation) -> DjReadinessCheck
 def _nearest_octave(bpm: float, reference: float) -> float:
     """``bpm`` times 2^k, k in -2..2, whichever lies closest (in ratio) to ``reference``."""
     return min((bpm * 2.0**k for k in range(-2, 3)), key=lambda candidate: abs(math.log(candidate / reference)))
+
+
+def _bpm_range_text(lowest: float, highest: float, above: bool) -> str:
+    """«de a a b» with a decimal comma and the fewest decimals (1-6) whose own drift reads on the
+    same side of the threshold as the real one, so the range never contradicts the percentage."""
+    decimals = 1
+    for decimals in range(1, 7):
+        low, high = round(lowest, decimals), round(highest, decimals)
+        if low > 0 and ((high - low) * 100 / low > MAX_SET_BPM_DRIFT_PERCENT) == above:
+            break
+    return f"de {_decimal_text(lowest, decimals)} a {_decimal_text(highest, decimals)}"
 
 
 def _decimal_text(value: float, decimals: int) -> str:
