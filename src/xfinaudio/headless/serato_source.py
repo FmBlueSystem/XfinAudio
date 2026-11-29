@@ -118,7 +118,9 @@ def load_source(backend: HeadlessBackend, value: Any, *, checked: frozenset[str]
     if not blockers and metadata_records is None:
         if recommendation is None:
             try:
-                assessment = assess_playlist_edit(paths, list(records.values()))
+                assessment = assess_playlist_edit(
+                    paths, list(records.values()), spectral_cohesion=backend.preferences.spectral_cohesion()
+                )
                 recommendation, report = assessment.recommendation, assessment.readiness
             except ValueError:
                 blockers.append("Repair required metadata or missing transitions before exporting this set")

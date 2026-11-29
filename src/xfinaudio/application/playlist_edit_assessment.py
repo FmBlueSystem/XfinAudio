@@ -13,7 +13,7 @@ from xfinaudio.quality.recommendation_quality import RecommendationQualityReport
 from xfinaudio.recommendation.camelot import parse_camelot_key
 from xfinaudio.recommendation.controls import DJControls, apply_controls
 from xfinaudio.recommendation.playlist_service import PlaylistRecommendation
-from xfinaudio.recommendation.scoring import TransitionScoringConfig, score_transition
+from xfinaudio.recommendation.scoring import score_transition, transition_scoring_config
 from xfinaudio.recommendation.strategies import default_strategy_registry
 
 
@@ -31,8 +31,13 @@ def assess_playlist_edit(
     *,
     locked_paths: Collection[str] = (),
     excluded_paths: Collection[str] = (),
+    spectral_cohesion: float = 0.0,
 ) -> PlaylistEditAssessment:
-    """Score the exact order, reject hard blockers, and retain review warnings."""
+    """Score the exact order, reject hard blockers, and retain review warnings.
+
+    Production callers pass the user's ``spectral_cohesion`` so a saved, edited or
+    AI-proposed order is scored on the same scale as a generated list (T2/S4).
+    """
     validate_edit(paths, paths, locked_paths=locked_paths, excluded_paths=excluded_paths)
     by_path = {record.path: record for record in records}
     if any(path not in by_path for path in paths):
@@ -55,7 +60,7 @@ def assess_playlist_edit(
         ),
     )
     strategy = default_strategy_registry().get("build")
-    config = TransitionScoringConfig(weights=strategy.weights)
+    config = transition_scoring_config(strategy.weights, spectral_cohesion=spectral_cohesion)
     scores = [score_transition(left, right, config=config) for left, right in zip(tracks, tracks[1:], strict=False)]
     recommendation = PlaylistRecommendation(
         ordered_tracks=tracks,

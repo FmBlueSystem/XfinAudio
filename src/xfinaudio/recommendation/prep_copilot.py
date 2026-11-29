@@ -231,7 +231,9 @@ def _build_variant(
         arc_strategy=intent.slot_role,
     )
     before_cap_count = len(recommendation.ordered_tracks)
-    recommendation = _limit_recommendation(recommendation, intent.target_track_count)
+    recommendation = _limit_recommendation(
+        recommendation, intent.target_track_count, spectral_cohesion=spectral_cohesion
+    )
     if intent.target_minutes is not None and len(recommendation.ordered_tracks) < before_cap_count:
         played_seconds = sum(
             min(track.duration or 0.0, PREP_PLAYED_SECONDS_PER_TRACK) for track in recommendation.ordered_tracks
@@ -406,8 +408,10 @@ def _protected_paths(intent: DJSetIntent) -> set[str]:
     return protected
 
 
-def _limit_recommendation(recommendation: PlaylistRecommendation, target_track_count: int) -> PlaylistRecommendation:
-    return recommendation_limited(recommendation, target_track_count)
+def _limit_recommendation(
+    recommendation: PlaylistRecommendation, target_track_count: int, *, spectral_cohesion: float
+) -> PlaylistRecommendation:
+    return recommendation_limited(recommendation, target_track_count, spectral_cohesion=spectral_cohesion)
 
 
 def _add_required_track_gate(

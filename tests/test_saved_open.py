@@ -34,7 +34,7 @@ def test_opening_a_saved_playlist_answers_a_real_saved_review(tmp_path: Path) ->
     assert opened["editable"] is True
     by_path = {record.path: record for record in records}
     assert [track["id"] for track in opened["tracks"]] == [identity(by_path[path]) for path in order]
-    assessment = assess_playlist_edit(order, records)
+    assessment = assess_playlist_edit(order, records, spectral_cohesion=backend.preferences.spectral_cohesion())
     assert opened["qualityScore"] == assessment.quality.average_transition_score
     assert opened["readiness"] == assessment.readiness.status
     assert opened["blockers"] == []

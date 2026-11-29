@@ -299,7 +299,9 @@ class PlaylistEditor:
         records = self.backend._records()
         try:
             proposed = propose_edit(request, paths, records)
-            assessment = assess_playlist_edit(proposed, records)
+            assessment = assess_playlist_edit(
+                proposed, records, spectral_cohesion=self.backend.preferences.spectral_cohesion()
+            )
         except ValueError as exc:
             raise BackendError("invalid_edit", str(exc)) from exc
         # Reject a result if an external writer changed the saved version while scoring.

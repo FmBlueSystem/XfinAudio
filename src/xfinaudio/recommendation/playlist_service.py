@@ -26,6 +26,7 @@ from xfinaudio.recommendation.scoring import (
     bpm_difference_percent,
     bpm_gate_difference_percent,
     score_transition,
+    transition_scoring_config,
 )
 from xfinaudio.recommendation.strategies import (
     PlaylistStrategy,
@@ -176,10 +177,7 @@ def _rescored(
     scores the optimizer computed describe the order it chose, and carrying them
     forward would show seams that no longer exist.
     """
-    scoring_config = TransitionScoringConfig(
-        weights=recommendation.strategy.weights,
-        spectral_cohesion=spectral_cohesion,
-    )
+    scoring_config = transition_scoring_config(recommendation.strategy.weights, spectral_cohesion=spectral_cohesion)
     transition_scores = _score_ordered_tracks(ordered_tracks, scoring_config)
     return recommendation.model_copy(
         update={
@@ -350,10 +348,7 @@ def recommendation_with_replacement(
             recommendation, frozenset({removed_path}), spectral_cohesion=spectral_cohesion
         )
 
-    scoring_config = TransitionScoringConfig(
-        weights=recommendation.strategy.weights,
-        spectral_cohesion=spectral_cohesion,
-    )
+    scoring_config = transition_scoring_config(recommendation.strategy.weights, spectral_cohesion=spectral_cohesion)
     replacement = max(
         eligible, key=lambda candidate: _slot_fit(candidate, left_neighbor, right_neighbor, scoring_config)
     )
@@ -451,10 +446,7 @@ def recommendation_extended(
         and candidate.path not in pool.excluded
         and candidate.metadata_status == "complete"
     ]
-    scoring_config = TransitionScoringConfig(
-        weights=recommendation.strategy.weights,
-        spectral_cohesion=spectral_cohesion,
-    )
+    scoring_config = transition_scoring_config(recommendation.strategy.weights, spectral_cohesion=spectral_cohesion)
     duplicate_keys = {key for track in ordered if (key := _duplicate_key(track)) is not None}
     same_song_keys = [key for track in ordered if (key := _same_song_key(track)) is not None]
     manual_prefix_length = _manual_prefix_length(ordered, pool.controls)
@@ -570,10 +562,7 @@ def recommendation_fitted(
         for candidate in pool.candidates
         if eligible(candidate) and in_genre_paths is not None and candidate.path not in in_genre_paths
     ]
-    scoring_config = TransitionScoringConfig(
-        weights=recommendation.strategy.weights,
-        spectral_cohesion=spectral_cohesion,
-    )
+    scoring_config = transition_scoring_config(recommendation.strategy.weights, spectral_cohesion=spectral_cohesion)
     cache: dict[tuple, TransitionScore] = {}
     replaced = False
     for index, listed in enumerate(list(ordered)):
@@ -1097,9 +1086,8 @@ def recommend_playlist(
     # computed once. Never persists between recommend_playlist calls.
     _score_cache: dict[tuple, TransitionScore] = {}
     warnings: list[str] = []
-    scoring_config = TransitionScoringConfig(
-        weights=weights_override or strategy.weights,
-        spectral_cohesion=spectral_cohesion,
+    scoring_config = transition_scoring_config(
+        weights_override or strategy.weights, spectral_cohesion=spectral_cohesion
     )
     complete_tracks = [
         track for track in tracks if track.metadata_status == "complete" and track.path not in controls.excluded_paths
@@ -1451,22 +1439,21 @@ def _trim_preserving_controls(
     return [tracks[index] for index in selected], []
 
 
-def recommendation_limited(recommendation: PlaylistRecommendation, count: int) -> PlaylistRecommendation:
-    """Cap a prepared set while preserving its recorded mandatory controls."""
+def recommendation_limited(
+    recommendation: PlaylistRecommendation, count: int, *, spectral_cohesion: float
+) -> PlaylistRecommendation:
+    """Cap a prepared set while preserving its recorded mandatory controls.
+
+    The capped set is scored with the same spectral cohesion the optimizer
+    ordered it with (T2/S4): scoring it at 0.0 stored inflated scores that the
+    first review edit then "lost" on transitions it never touched.
+    """
     controls = DJControls.model_validate(recommendation.applied_controls)
     ordered, warnings = _trim_preserving_controls(
         recommendation.ordered_tracks, count, preserved_control_paths(controls)
     )
-    config = TransitionScoringConfig(weights=recommendation.strategy.weights)
-    scores = _score_ordered_tracks(ordered, config)
-    return recommendation.model_copy(
-        update={
-            "ordered_tracks": ordered,
-            "transition_scores": scores,
-            "total_score": sum(score.total_score for score in scores),
-            "warnings": [*recommendation.warnings, *warnings],
-        }
-    )
+    rescored = _rescored(recommendation, ordered, spectral_cohesion)
+    return rescored.model_copy(update={"warnings": [*recommendation.warnings, *warnings]})
 
 
 def _trim_to_duration(

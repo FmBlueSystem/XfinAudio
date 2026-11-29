@@ -492,7 +492,7 @@ class GeneratedReview:
         with no controls, so the first and the last track stay editable. The list owns
         its own source snapshot: only the tracks it holds are read from disk.
         """
-        saved = build_saved_list(playlist.name, tracks)
+        saved = build_saved_list(playlist.name, tracks, spectral_cohesion=self.backend.preferences.spectral_cohesion())
         # Opening another list discards the one in progress, including its stored copy.
         self.backend.invalidate_review()
         self.saved_playlist = None
