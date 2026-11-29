@@ -61,19 +61,32 @@ def _clock() -> float:
 
 
 def dependencies_available() -> bool:
-    """Probe lazy librosa modules only when requested work actually needs them."""
+    """Probe lazy librosa modules only when requested work actually needs them.
+
+    These back the spectral, danceability and edge stages. essentia is probed apart
+    (:func:`key_dependencies_available`) so a missing essentia skips only the key stage.
+    """
     try:
         for module in (
             "librosa.core.audio",
             "librosa.feature.spectral",
             "librosa.onset",
             "librosa.decompose",
-            "essentia.standard",
         ):
             importlib.import_module(module)
         return True
     except Exception:
         LOGGER.exception("Original profile dependencies are unavailable")
+        return False
+
+
+def key_dependencies_available() -> bool:
+    """Whether essentia, which only the advisory key stage needs, can be imported."""
+    try:
+        importlib.import_module("essentia.standard")
+        return True
+    except Exception:
+        LOGGER.warning("essentia is unavailable; the key stage is skipped", exc_info=True)
         return False
 
 
@@ -174,12 +187,26 @@ class ProfileCompletion:
         self._measurement_lock = threading.RLock()
         # Seconds of decoding measured per stage; a run fills it as it commits tracks.
         self.stage_seconds: dict[str, float] = {}
+        # essentia availability, probed once and re-probed after every invalidation.
+        self._key_available: bool | None = None
 
     def invalidate(self) -> None:
         self.failed.clear()
         self.state = "idle"
+        self._key_available = None
         with self._measurement_lock:
             self.stage_seconds.clear()
+
+    def key_available(self) -> bool:
+        if self._key_available is None:
+            self._key_available = key_dependencies_available()
+        return self._key_available
+
+    def _active_stages(self) -> tuple[tuple[str, str, int, Any], ...]:
+        """The stages this process can run: the key stage only when essentia imports."""
+        if any(stage == "key" for stage, *_ in STAGES) and not self.key_available():
+            return tuple(entry for entry in STAGES if entry[0] != "key")
+        return STAGES
 
     def _estimate_remaining(self, pending: dict[str, int]) -> int | None:
         """Seconds left, from the per-track time this process measured and the pending work."""
@@ -210,7 +237,10 @@ class ProfileCompletion:
             for record in records
             if record.edge_spectral_profile is None and edge_profile_not_applicable(record.duration)
         }
-        required = [field for stage, field, _, _ in STAGES if stage != "edge"]
+        # Readiness rule: a track is complete once every *available* stage is done. Without
+        # essentia the key stage can never run, so it does not block «Perfiles completos».
+        active = self._active_stages()
+        required = [field for stage, field, _, _ in active if stage != "edge"]
         ready = sum(
             all(getattr(record, field) is not None for field in required)
             and (record.edge_spectral_profile is not None or record.path in edge_not_applicable)
@@ -220,7 +250,9 @@ class ProfileCompletion:
         pending = {
             stage: sum(_needs_stage(record, stage, field) for record in records) for stage, field, _, _ in STAGES
         }
+        runnable = {stage for stage, *_ in active}
         failed = self.failed & {record.path for record in records}
+        has_key = "key" in pending
         return {
             "state": state,
             "totalTracks": len(records),
@@ -228,10 +260,14 @@ class ProfileCompletion:
             # spectral, danceability, edge and key: ready + pending per analysis.
             **{f"{stage}ReadyCount": count for stage, count in counts.items()},
             **{f"{stage}PendingCount": count for stage, count in pending.items()},
+            # Additive: False when essentia cannot be imported and the key stage is skipped.
+            **({"keyAvailable": "key" in runnable} if has_key else {}),
             "edgeNotApplicableCount": len(edge_not_applicable),
             "pendingCount": len(records) - ready,
             "failedCount": len(failed),
-            "estimatedRemainingSeconds": self._estimate_remaining(pending),
+            "estimatedRemainingSeconds": self._estimate_remaining(
+                {stage: count for stage, count in pending.items() if stage in runnable}
+            ),
         }
 
     def execute(
@@ -274,13 +310,14 @@ class ProfileCompletion:
     def _complete(self, token: ScanCancellationToken, emit: Callable[[dict[str, Any]], None]) -> None:
         subscribe = getattr(token, "subscribe", None)
         retire = subscribe(self._drain_commits) if callable(subscribe) else lambda: None
+        stages = self._active_stages()
         pending = {
             stage: sum(_needs_stage(record, stage, field) for record in self.backend._records())
-            for stage, field, _, _ in STAGES
+            for stage, field, _, _ in stages
         }
         try:
             with ThreadPoolExecutor(max_workers=self.max_workers, thread_name_prefix="xfinaudio-profile") as pool:
-                for stage, field, version, adapter in STAGES:
+                for stage, field, version, adapter in stages:
                     if token.is_cancelled:
                         break
                     paths = [

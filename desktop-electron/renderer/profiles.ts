@@ -6,6 +6,8 @@ export interface ProfileStatus {
   edgeNotApplicableCount:number;
   /** The essentia key stage; absent from cores that predate it. */
   keyReadyCount?:number;keyPendingCount?:number;
+  /** False when essentia cannot be imported: the key stage is skipped and does not count for readiness. */
+  keyAvailable?:boolean;
   pendingCount:number;failedCount:number;estimatedRemainingSeconds:number|null;
 }
 /** completeCount/incompleteCount retain library metadata meanings; status owns profile readiness. */
@@ -28,11 +30,14 @@ export function profileStatus(value:ProfileStatus):ProfileStatus {
     ||status.edgeReadyCount+status.edgeNotApplicableCount+status.edgePendingCount!==status.totalTracks
     ||(status.state==='complete'&&status.pendingCount!==0))return invalid();
   const hasKey=status.keyReadyCount!==undefined||status.keyPendingCount!==undefined;
+  if(status.keyAvailable!==undefined&&typeof status.keyAvailable!=='boolean')return invalid();
+  // Without essentia the key stage never runs, so readiness does not include it.
+  const keyCounts=status.keyAvailable!==false;
   if(hasKey){const ready=status.keyReadyCount,pending=status.keyPendingCount;
-    if(!Number.isSafeInteger(ready)||!Number.isSafeInteger(pending)||(ready as number)<status.readyCount||(pending as number)<0||(ready as number)+(pending as number)!==status.totalTracks)return invalid();}
+    if(!Number.isSafeInteger(ready)||!Number.isSafeInteger(pending)||(keyCounts&&(ready as number)<status.readyCount)||(ready as number)<0||(pending as number)<0||(ready as number)+(pending as number)!==status.totalTracks)return invalid();}
   const remaining=status.estimatedRemainingSeconds;
   if(remaining!==null&&(!Number.isSafeInteger(remaining)||remaining<0||remaining>315360000||(status.pendingCount===0&&remaining!==0)))return invalid();
-  const key=hasKey?{keyReadyCount:status.keyReadyCount,keyPendingCount:status.keyPendingCount}:{};
+  const key=hasKey?{keyReadyCount:status.keyReadyCount,keyPendingCount:status.keyPendingCount,...(status.keyAvailable===undefined?{}:{keyAvailable:status.keyAvailable})}:{};
   return {state:status.state,...Object.fromEntries(keys.map(key=>[key,status[key]])),...key,estimatedRemainingSeconds:remaining} as ProfileStatus;
 }
 /** Spanish phrasing for tracks whose edge windows do not apply; empty when there are none. */
@@ -55,7 +60,8 @@ export function profileSummary(status:ProfileStatus|null,stale:boolean,pending:b
   if(!status)return pending?'Completando perfiles locales…':'Perfiles todavía sin consultar.';
   const label={idle:'Perfiles pendientes',complete:'Perfiles completos',partial:'Perfiles parciales',cancelled:'Análisis de perfiles cancelado',unavailable:'Perfiles no disponibles'}[status.state];
   const keyPending=status.keyPendingCount??0;
-  const perStage=`Pendientes por análisis: espectral ${status.spectralPendingCount} · bailabilidad ${status.danceabilityPendingCount} · bordes ${status.edgePendingCount}.${keyPending?` Tonalidad (segundo detector): ${keyPending} pendientes.`:''}`;
+  const keyNote=status.keyAvailable===false?' Tonalidad (segundo detector): no disponible (falta essentia); no bloquea los perfiles.':keyPending?` Tonalidad (segundo detector): ${keyPending} pendientes.`:'';
+  const perStage=`Pendientes por análisis: espectral ${status.spectralPendingCount} · bailabilidad ${status.danceabilityPendingCount} · bordes ${status.edgePendingCount}.${keyNote}`;
   // Short tracks are complete without edges, so they are named apart from the pending work.
   const shortTracks=profileShortTracksLabel(status.edgeNotApplicableCount);
   // A running job reports its own measurement; the stored status is the last one it published.

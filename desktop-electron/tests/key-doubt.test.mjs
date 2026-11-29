@@ -50,3 +50,18 @@ test('the key stage is a named, counted profile analysis', () => {
   const { keyReadyCount, keyPendingCount, ...older } = { ...status, readyCount: 2, pendingCount: 0, state: 'complete', estimatedRemainingSeconds: 0 };
   assert.doesNotMatch(profileSummary(profileStatus(older), false, false), /Tonalidad/, 'older cores have no key stage');
 });
+
+test('without essentia the key stage is named unavailable and never blocks «Perfiles completos»', () => {
+  const status = { state: 'complete', totalTracks: 2, readyCount: 2, spectralReadyCount: 2, danceabilityReadyCount: 2, edgeReadyCount: 2, keyReadyCount: 0, spectralPendingCount: 0, danceabilityPendingCount: 0, edgePendingCount: 0, keyPendingCount: 2, keyAvailable: false, edgeNotApplicableCount: 0, pendingCount: 0, failedCount: 0, estimatedRemainingSeconds: 0 };
+  assert.deepEqual(profileStatus(status), status);
+  const summary = profileSummary(profileStatus(status), false, false);
+  assert.match(summary, /^Perfiles completos: 2 de 2 pistas completas/);
+  assert.match(summary, /Tonalidad \(segundo detector\): no disponible \(falta essentia\); no bloquea los perfiles\./);
+  assert.doesNotMatch(summary, /2 pendientes\./);
+  assert.throws(() => profileStatus({ ...status, keyAvailable: 'no' }), 'keyAvailable is a boolean');
+  const available = { ...status, keyAvailable: true };
+  assert.throws(() => profileStatus(available), 'with essentia a track is ready only once its key is analysed');
+  const partial = { ...available, state: 'partial', readyCount: 0, pendingCount: 2, estimatedRemainingSeconds: 2 };
+  assert.deepEqual(profileStatus(partial), partial);
+  assert.match(profileSummary(partial, false, false), /Tonalidad \(segundo detector\): 2 pendientes\./);
+});
