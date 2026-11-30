@@ -83,7 +83,8 @@ test('the marker never wraps, so a doubtful row is as tall as any other', async 
   assert.match(rule, /white-space: nowrap/);
   assert.match(rule, /display: inline/);
   assert.doesNotMatch(rule, /display: block/);
-  assert.match(rule, /color: #e7c27a/, 'the existing amber warning colour');
+  assert.match(rule, /color: var\(--warning\)/, 'the existing amber warning colour');
+  assert.match(css, /--warning: #e7c27a;/, 'the warning token keeps the amber');
 });
 
 test('the opening-track picker shows the short mark next to the key', () => {
