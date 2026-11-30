@@ -35,8 +35,13 @@ def _track(path: str, energy: int, bpm: float, key: str = "8A", duration: float 
     )
 
 
-def band_library(*, near_count: int = 16, unknown_duration_near: int | None = None) -> list[TrackRecord]:
-    """``unknown_duration_near`` names one near track, by index, that has no duration."""
+def band_library(
+    *, near_count: int = 16, unknown_duration_near: int | None = None, near_duration: float = 300.0
+) -> list[TrackRecord]:
+    """``unknown_duration_near`` names one near track, by index, that has no duration.
+
+    ``near_duration`` is how long every other near track runs.
+    """
     opening = _track(BAND_OPENING, 6, 120.0)
     bridge = [_track(f"/band/bridge-{k:02d}.flac", min(9, 6 + k // 3), round(120 * 1.025**k, 2)) for k in range(1, 10)]
     fast = [_track(f"/band/fast-{k:02d}.flac", 9, 150.0 + k * 0.5) for k in range(6)]
@@ -45,7 +50,7 @@ def band_library(*, near_count: int = 16, unknown_duration_near: int | None = No
             f"/band/near-{k:02d}.flac",
             6 + k % 2,
             118.0 + (k % 7),
-            duration=None if k == unknown_duration_near else 300.0,
+            duration=None if k == unknown_duration_near else near_duration,
         )
         for k in range(near_count)
     ]

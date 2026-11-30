@@ -144,3 +144,16 @@ def test_a_clash_is_still_allowed_when_nothing_compatible_exists() -> None:
 
     assert [track.path for track in result.ordered_tracks] == [CLASH_OPENING, "/clash/clashing.flac"]
     assert _clashes(result) == 1
+
+
+def test_a_count_sized_banded_list_with_fewer_minutes_loses_to_the_unbanded_one() -> None:
+    # The near tracks run one minute, the bridge and the fast tracks five: the
+    # banded twenty play far fewer minutes than the drifting twenty, so the
+    # unbanded list wins even though nobody asked for a slot in minutes.
+    library = band_library(near_duration=60.0)
+    unbanded = _anchored(library, 20, anchor_bpm_band=False)
+    assert _drift(unbanded.ordered_tracks) > MAX_SET_BPM_DRIFT_PERCENT
+
+    result = _anchored(library, 20)
+
+    assert result.model_dump_json() == unbanded.model_dump_json()

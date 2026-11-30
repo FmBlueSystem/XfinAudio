@@ -158,11 +158,16 @@ def recommend_sequence(
     external_start: TrackRecord | None = None,
     arc_slot_offset: int = 0,
     beam_width: int = 64,
+    key_clash_charge: bool = True,
 ) -> SequenceRecommendation:
     """Recommend a deterministic track ordering that maximizes adjacent transition scores.
 
     An optional session-scoped ``cache`` is threaded into every ``score_transition``
     call so the score matrix and the final transition scores share memoized results.
+
+    ``key_clash_charge`` prices a key clash with `key_clash_penalty` while an arc
+    is traced. ``False`` searches on the plain transition scores, which is the
+    fallback the playlist service runs when the charged search came up short.
     """
     if not tracks:
         return SequenceRecommendation(ordered_tracks=[], transition_scores=[], total_score=0.0, optimizer="empty")
@@ -188,6 +193,7 @@ def recommend_sequence(
             external_start=external_start,
             arc_slot_offset=arc_slot_offset,
             beam_width=beam_width,
+            key_clash_charge=key_clash_charge,
         )
 
     _validate_constraints(ordered, start_path, end_path)
@@ -199,7 +205,7 @@ def recommend_sequence(
         scoring_config,
         cache,
         max_bpm_difference_percent,
-        clash_penalty=key_clash_penalty(arc_weight) if arc is not None else 0.0,
+        clash_penalty=key_clash_penalty(arc_weight) if arc is not None and key_clash_charge else 0.0,
     )
     if len(ordered) <= exact_limit:
         path_indexes = _exact_path(ordered, score_matrix, start_path, end_path, arc)
@@ -264,6 +270,7 @@ def _arc_subset_recommendation(
     external_start: TrackRecord | None,
     arc_slot_offset: int,
     beam_width: int,
+    key_clash_charge: bool = True,
 ) -> SequenceRecommendation:
     """Select and order a target-length arc without materializing score matrices."""
     by_path = {track.path: index for index, track in enumerate(tracks)}
@@ -379,7 +386,7 @@ def _arc_subset_recommendation(
         external_start or (tracks[start_index] if start_index is not None else None),
     )
 
-    clash_penalty = key_clash_penalty(arc_weight)
+    clash_penalty = key_clash_penalty(arc_weight) if key_clash_charge else 0.0
 
     @lru_cache(maxsize=131_072)
     def transition(left: int | None, right: int) -> float:

@@ -1125,11 +1125,15 @@ def recommend_playlist(
     «Rango de BPM». Only then, for a sized set with an opening, is it generated
     again with the pool held inside the 15 % band around that opening
     (`bpm_band.anchored_band`). The banded list replaces the unbanded one only
-    when it is not shorter -- same or more tracks and, for a slot in minutes,
-    same or more timed minutes with no more untimed tracks -- and it really
-    narrows the spread. With no opening, or no size, nothing changes.
+    when it is not shorter -- same or more tracks, same or more known minutes
+    and no more untimed tracks, whether the set is sized in tracks or minutes
+    -- and it really narrows the spread. With no opening, or no size, nothing
+    changes.
+
+    Each of those passes is guarded the same way against the key-clash charge
+    (`_charge_guarded_pass`): the charge may reorder a list, never shorten it.
     """
-    unbanded, band_applies = _recommend_playlist_pass(
+    unbanded, band_applies = _charge_guarded_pass(
         tracks,
         strategy_name,
         controls,
@@ -1146,7 +1150,7 @@ def recommend_playlist(
     )
     if not (anchor_bpm_band and band_applies and exceeds_set_drift(set_drift(unbanded.ordered_tracks))):
         return unbanded
-    banded, _ = _recommend_playlist_pass(
+    banded, _ = _charge_guarded_pass(
         tracks,
         strategy_name,
         controls,
@@ -1161,31 +1165,102 @@ def recommend_playlist(
         arc_strategy,
         banded=True,
     )
-    if _band_is_worth_it(banded, unbanded, target_duration_minutes, played_seconds_per_track):
+    if _band_is_worth_it(banded, unbanded, played_seconds_per_track):
         return banded
     return unbanded
+
+
+def _charge_guarded_pass(
+    tracks: list[TrackRecord],
+    strategy_name: StrategyName | str,
+    controls: DJControls | None,
+    weights_override: ScoringWeights | None,
+    strategy_registry: StrategyRegistry | None,
+    spectral_cohesion: float,
+    target_count: int | None,
+    target_duration_minutes: float | None,
+    played_seconds_per_track: float | None,
+    color_anchor_path: str | None,
+    loudness_band: LoudnessBand,
+    arc_strategy: str | None,
+    *,
+    banded: bool,
+) -> tuple[PlaylistRecommendation, bool]:
+    """One generation pass whose key-clash charge can never cost the DJ tracks or minutes.
+
+    The charged search runs first and is kept as it is unless it came up short
+    (`_came_up_short`). Only then does the uncharged search run, and it wins when
+    the charged list has fewer tracks or fewer known minutes. The charge is
+    large enough to steer a beam search away from the only paths that finish: a
+    real Rock 80s chill-arc list of 20 came back as its opening alone.
+    """
+    arguments = (
+        tracks,
+        strategy_name,
+        controls,
+        weights_override,
+        strategy_registry,
+        spectral_cohesion,
+        target_count,
+        target_duration_minutes,
+        played_seconds_per_track,
+        color_anchor_path,
+        loudness_band,
+        arc_strategy,
+    )
+    charged, band_applies, charge_applied = _recommend_playlist_pass(*arguments, banded=banded)
+    if not charge_applied or not _came_up_short(
+        charged, target_count, target_duration_minutes, played_seconds_per_track
+    ):
+        return charged, band_applies
+    uncharged, _, _ = _recommend_playlist_pass(*arguments, banded=banded, key_clash_charge=False)
+    if len(charged.ordered_tracks) < len(uncharged.ordered_tracks) or _played_duration(
+        charged.ordered_tracks, played_seconds_per_track
+    ) < _played_duration(uncharged.ordered_tracks, played_seconds_per_track):
+        return uncharged, band_applies
+    return charged, band_applies
+
+
+_SHORT_WARNING_PREFIXES = ("Track count shortfall", "Duration shortfall")
+_BEAM_EXHAUSTED_WARNING = "beam search budget exhausted"
+
+
+def _came_up_short(
+    result: PlaylistRecommendation,
+    target_count: int | None,
+    target_duration_minutes: float | None,
+    played_seconds_per_track: float | None,
+) -> bool:
+    """Whether a list fell below its size, said so, or ran its beam search out of budget."""
+    if any(
+        warning.startswith(_SHORT_WARNING_PREFIXES) or _BEAM_EXHAUSTED_WARNING in warning for warning in result.warnings
+    ):
+        return True
+    if target_duration_minutes is not None:
+        return _played_duration(result.ordered_tracks, played_seconds_per_track) < target_duration_minutes * 60
+    return target_count is not None and len(result.ordered_tracks) < target_count
 
 
 def _band_is_worth_it(
     banded: PlaylistRecommendation,
     unbanded: PlaylistRecommendation,
-    target_duration_minutes: float | None,
     played_seconds_per_track: float | None,
 ) -> bool:
     """Whether the banded list is no shorter than the unbanded one and narrows its BPM spread.
 
-    An untimed track counts as zero seconds and as one more untimed track, so it
-    can only make the banded list read shorter, never fine.
+    The rule holds for every sizing: a list sized in tracks still loses to a
+    narrower one that plays fewer minutes. An untimed track counts as zero
+    seconds and as one more untimed track, so it can only make the banded list
+    read shorter, never fine.
     """
     if len(banded.ordered_tracks) < len(unbanded.ordered_tracks):
         return False
-    if target_duration_minutes is not None:
-        if _untimed_count(banded.ordered_tracks) > _untimed_count(unbanded.ordered_tracks):
-            return False
-        if _played_duration(banded.ordered_tracks, played_seconds_per_track) < _played_duration(
-            unbanded.ordered_tracks, played_seconds_per_track
-        ):
-            return False
+    if _untimed_count(banded.ordered_tracks) > _untimed_count(unbanded.ordered_tracks):
+        return False
+    if _played_duration(banded.ordered_tracks, played_seconds_per_track) < _played_duration(
+        unbanded.ordered_tracks, played_seconds_per_track
+    ):
+        return False
     return set_drift(banded.ordered_tracks) < set_drift(unbanded.ordered_tracks)
 
 
@@ -1208,10 +1283,13 @@ def _recommend_playlist_pass(
     arc_strategy: str | None,
     *,
     banded: bool,
-) -> tuple[PlaylistRecommendation, bool]:
+    key_clash_charge: bool = True,
+) -> tuple[PlaylistRecommendation, bool, bool]:
     """One generation pass of `recommend_playlist`, with or without the anchored BPM band.
 
-    The flag says whether the band could apply at all: a sized set with an opening.
+    The first flag says whether the band could apply at all: a sized set with an
+    opening. The second says whether the optimizer searched with the key-clash
+    charge, which only an arc traced by the optimizer does.
     """
     strategy = (strategy_registry or default_strategy_registry()).get(str(strategy_name))
     controls = controls or DJControls()
@@ -1330,16 +1408,20 @@ def _recommend_playlist_pass(
         and bpm_gate_difference_percent(left, right) > MAX_ADJACENT_BPM_DIFFERENCE_PERCENT
         for left, right in zip(manual_prefix, manual_prefix[1:], strict=False)
     ):
-        return PlaylistRecommendation(
-            ordered_tracks=[],
-            transition_scores=[],
-            strategy=strategy,
-            warnings=[*warnings, "Mandatory manual prefix exceeds the BPM ceiling; revise the manual order"],
-            applied_controls=applied.summary(),
-            optimizer="constraint-validation",
-            total_score=0.0,
-            replacement_policy=replacement_policy,
-        ), False
+        return (
+            PlaylistRecommendation(
+                ordered_tracks=[],
+                transition_scores=[],
+                strategy=strategy,
+                warnings=[*warnings, "Mandatory manual prefix exceeds the BPM ceiling; revise the manual order"],
+                applied_controls=applied.summary(),
+                optimizer="constraint-validation",
+                total_score=0.0,
+                replacement_policy=replacement_policy,
+            ),
+            False,
+            False,
+        )
     manual_paths = {track.path for track in manual_prefix}
     remaining_tracks = [track for track in applied.candidate_tracks if track.path not in manual_paths]
     band_anchor = _band_anchor(manual_prefix, applied)
@@ -1376,6 +1458,7 @@ def _recommend_playlist_pass(
         if dropped_bpm_jump_count:
             warnings.append(_bpm_jump_warning(dropped_bpm_jump_count))
         optimizer = "strategy-order"
+        charge_applied = False
     else:
         # The optimizer branch has two distinct sequencing stages, so it needs two gate
         # calls: this first one filters the unordered candidate pool BEFORE `recommend_sequence`
@@ -1445,6 +1528,7 @@ def _recommend_playlist_pass(
                 mandatory_paths=generated_mandatory_paths,
                 external_start=manual_prefix[-1] if manual_prefix else None,
                 arc_slot_offset=len(manual_prefix),
+                key_clash_charge=key_clash_charge,
             )
             selected = [*manual_prefix, *sequenced.ordered_tracks]
             if (
@@ -1459,6 +1543,8 @@ def _recommend_playlist_pass(
             generated_target_length += 1
         sequenced_tracks = sequenced.ordered_tracks
         optimizer = sequenced.optimizer
+        # The optimizer only charges a clash while it traces an arc.
+        charge_applied = key_clash_charge and arc_shape is not None
         warnings.extend(sequenced.warnings)
         # The sequencer orders everything it is handed, so a track with no
         # playable neighbour still comes back -- parked at an edge, where the
@@ -1532,16 +1618,20 @@ def _recommend_playlist_pass(
     transition_scores = _score_ordered_tracks(ordered_tracks, scoring_config, cache=_score_cache)
     warnings.extend(_spectral_jump_warnings(ordered_tracks))
 
-    return PlaylistRecommendation(
-        ordered_tracks=ordered_tracks,
-        transition_scores=transition_scores,
-        strategy=strategy,
-        warnings=warnings,
-        applied_controls=applied.summary(),
-        optimizer=optimizer,
-        total_score=sum(score.total_score for score in transition_scores),
-        replacement_policy=replacement_policy,
-    ), band_applies
+    return (
+        PlaylistRecommendation(
+            ordered_tracks=ordered_tracks,
+            transition_scores=transition_scores,
+            strategy=strategy,
+            warnings=warnings,
+            applied_controls=applied.summary(),
+            optimizer=optimizer,
+            total_score=sum(score.total_score for score in transition_scores),
+            replacement_policy=replacement_policy,
+        ),
+        band_applies,
+        charge_applied,
+    )
 
 
 def _band_anchor(manual_prefix: list[TrackRecord], applied: AppliedControls) -> TrackRecord | None:
