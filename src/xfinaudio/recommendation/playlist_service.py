@@ -1131,7 +1131,10 @@ def recommend_playlist(
     changes.
 
     Each of those passes is guarded the same way against the key-clash charge
-    (`_charge_guarded_pass`): the charge may reorder a list, never shorten it.
+    (`_charge_guarded_pass`): when the charged search comes up short of the
+    requested count or slot, the uncharged search runs and the fuller list wins.
+    A list that fills its slot may hold a slightly different number of tracks
+    or minutes above the slot than the uncharged search would have.
     """
     unbanded, band_applies = _charge_guarded_pass(
         tracks,
@@ -1186,11 +1189,14 @@ def _charge_guarded_pass(
     *,
     banded: bool,
 ) -> tuple[PlaylistRecommendation, bool]:
-    """One generation pass whose key-clash charge can never cost the DJ tracks or minutes.
+    """One generation pass whose key-clash charge cannot leave the DJ short of the slot.
 
     The charged search runs first and is kept as it is unless it came up short
-    (`_came_up_short`). Only then does the uncharged search run, and it wins when
-    the charged list has fewer tracks or fewer known minutes. The charge is
+    of the requested count or slot (`_came_up_short`). Only then does the
+    uncharged search run, and it wins when the charged list has fewer tracks or
+    fewer known minutes, so the fuller list is returned. A charged list that
+    fills its slot is kept without comparison: it may hold a slightly different
+    number of tracks or minutes above the slot than the uncharged one. The charge is
     large enough to steer a beam search away from the only paths that finish: a
     real Rock 80s chill-arc list of 20 came back as its opening alone.
     """

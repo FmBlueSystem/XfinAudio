@@ -74,3 +74,15 @@ def test_a_list_the_charge_fills_keeps_its_single_charged_pass(monkeypatch: pyte
 
     assert len(result.ordered_tracks) == 15
     assert charged and all(charged), charged
+
+
+@pytest.mark.parametrize("minutes", [20, 30, 40])
+def test_charge_never_plays_below_slot_or_uncharged(monkeypatch: pytest.MonkeyPatch, minutes: int) -> None:
+    # The verifier's probe: a charged list plays at least the slot, or at least
+    # what the uncharged search plays when that one also falls short.
+    slot = {"target_duration_minutes": minutes, "played_seconds_per_track": 120}
+    charged = _chill(**slot)
+    monkeypatch.setattr(optimizer, "key_clash_penalty", lambda _arc_weight: 0.0)
+    uncharged = _chill(**slot)
+
+    assert _known_seconds(charged, 120) >= min(_known_seconds(uncharged, 120), minutes * 60), charged.warnings
