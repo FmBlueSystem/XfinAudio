@@ -41,6 +41,24 @@ from xfinaudio.recommendation.scoring import (
 # costs, and peak-time sets chained clashing tracks to stay one level higher.
 ARC_WEIGHT = 1.0
 
+# What a key clash (harmonic component 0) costs on top of its transition score
+# while an arc is traced, beyond the arc weight itself. One slot's arc bonus
+# runs 0..arc_weight, so two candidates for a slot differ by at most the
+# weight in shape, and by at most 1.0 in the score of the transition that
+# leaves them. Charging the clash more than both means a compatible candidate
+# wins whenever the pool offers one; the charge is finite, so a clash is still
+# played when nothing compatible exists (T14).
+KEY_CLASH_MARGIN = 1.0
+
+
+def key_clash_penalty(arc_weight: float) -> float:
+    """Return the optimizer-only charge for a clashing transition under an arc of ``arc_weight``."""
+    return arc_weight + KEY_CLASH_MARGIN if arc_weight > 0 else 0.0
+
+
+def _is_key_clash(score: TransitionScore) -> bool:
+    return score.component_scores.get("harmonic") == 0.0
+
 
 def _arc_bonuses(
     tracks: list[TrackRecord],
@@ -140,11 +158,16 @@ def recommend_sequence(
     external_start: TrackRecord | None = None,
     arc_slot_offset: int = 0,
     beam_width: int = 64,
+    key_clash_charge: bool = True,
 ) -> SequenceRecommendation:
     """Recommend a deterministic track ordering that maximizes adjacent transition scores.
 
     An optional session-scoped ``cache`` is threaded into every ``score_transition``
     call so the score matrix and the final transition scores share memoized results.
+
+    ``key_clash_charge`` prices a key clash with `key_clash_penalty` while an arc
+    is traced. ``False`` searches on the plain transition scores, which is the
+    fallback the playlist service runs when the charged search came up short.
     """
     if not tracks:
         return SequenceRecommendation(ordered_tracks=[], transition_scores=[], total_score=0.0, optimizer="empty")
@@ -170,11 +193,20 @@ def recommend_sequence(
             external_start=external_start,
             arc_slot_offset=arc_slot_offset,
             beam_width=beam_width,
+            key_clash_charge=key_clash_charge,
         )
 
     _validate_constraints(ordered, start_path, end_path)
-    score_matrix = _score_matrix(ordered, boost_rules, weights, scoring_config, cache, max_bpm_difference_percent)
     arc = _arc_bonuses(ordered, arc_strategy, arc_weight, start_path, arc_length)
+    score_matrix = _score_matrix(
+        ordered,
+        boost_rules,
+        weights,
+        scoring_config,
+        cache,
+        max_bpm_difference_percent,
+        clash_penalty=key_clash_penalty(arc_weight) if arc is not None and key_clash_charge else 0.0,
+    )
     if len(ordered) <= exact_limit:
         path_indexes = _exact_path(ordered, score_matrix, start_path, end_path, arc)
         optimizer = "exact"
@@ -238,6 +270,7 @@ def _arc_subset_recommendation(
     external_start: TrackRecord | None,
     arc_slot_offset: int,
     beam_width: int,
+    key_clash_charge: bool = True,
 ) -> SequenceRecommendation:
     """Select and order a target-length arc without materializing score matrices."""
     by_path = {track.path: index for index, track in enumerate(tracks)}
@@ -353,19 +386,22 @@ def _arc_subset_recommendation(
         external_start or (tracks[start_index] if start_index is not None else None),
     )
 
+    clash_penalty = key_clash_penalty(arc_weight) if key_clash_charge else 0.0
+
     @lru_cache(maxsize=131_072)
     def transition(left: int | None, right: int) -> float:
         left_track = external_start if left is None else tracks[left]
         if left_track is None:
             return 0.0
-        return score_transition(
+        score = score_transition(
             left_track,
             tracks[right],
             weights=weights,
             boost_rules=boost_rules,
             cache=None,
             config=config,
-        ).total_score
+        )
+        return score.total_score - clash_penalty if _is_key_clash(score) else score.total_score
 
     if len(search_domain) <= exact_limit:
         path = _exact_arc_subset_path(
@@ -846,6 +882,8 @@ def _score_matrix(
     config: TransitionScoringConfig,
     cache: dict[tuple, TransitionScore] | None = None,
     max_bpm_difference_percent: float | None = None,
+    *,
+    clash_penalty: float = 0.0,
 ) -> list[list[float]]:
     """Score every ordered pair, with unplayable tempo jumps priced out.
 
@@ -863,7 +901,9 @@ def _score_matrix(
         [
             0.0
             if left == right
-            else _pair_score(left, right, boost_rules, weights, config, cache, max_bpm_difference_percent)
+            else _pair_score(
+                left, right, boost_rules, weights, config, cache, max_bpm_difference_percent, clash_penalty
+            )
             for right in tracks
         ]
         for left in tracks
@@ -878,10 +918,10 @@ def _pair_score(
     config: TransitionScoringConfig,
     cache: dict[tuple, TransitionScore] | None,
     max_bpm_difference_percent: float | None,
+    clash_penalty: float = 0.0,
 ) -> float:
-    score = score_transition(
-        left, right, weights=weights, boost_rules=boost_rules, cache=cache, config=config
-    ).total_score
+    scored = score_transition(left, right, weights=weights, boost_rules=boost_rules, cache=cache, config=config)
+    score = scored.total_score - clash_penalty if clash_penalty and _is_key_clash(scored) else scored.total_score
     if max_bpm_difference_percent is None or left.bpm is None or right.bpm is None or not left.bpm:
         return score
     # Fold 2:1 pairs and use the lower BPM as the symmetric denominator,

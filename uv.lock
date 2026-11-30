@@ -1342,7 +1342,7 @@ wheels = [
 
 [[package]]
 name = "xfinaudio"
-version = "2.50.0"
+version = "2.51.0"
 source = { editable = "." }
 dependencies = [
     { name = "essentia", marker = "(python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'linux') or (python_full_version < '3.14' and sys_platform == 'darwin')" },

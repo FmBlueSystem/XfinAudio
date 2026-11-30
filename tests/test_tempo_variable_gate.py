@@ -21,6 +21,11 @@ from xfinaudio.recommendation.scoring import (
     bpm_gate_difference_percent,
 )
 
+# T14 re-pinned two lists, both traced under an arc, when a key clash began to
+# cost the optimizer more than one arc slot: «build|/lib/03.flac|10|build»
+# (mean 0.591 -> 0.705, clashes 2 -> 1) and «harmonic_journey|None|None|None»
+# (mean 0.782 -> 0.792, clashes 1 -> 1). The BPM band alone leaves both unchanged,
+# checked with anchor_bpm_band=False.
 GOLDEN = json.loads((Path(__file__).parent / "fixtures" / "fixed_tempo_golden.json").read_text())
 
 

@@ -2,8 +2,8 @@
  "lists": {
   "build|/lib/03.flac|10|build": [
    "/lib/03.flac",
-   "/lib/33.flac",
-   "/lib/00.flac"
+   "/lib/00.flac",
+   "/lib/33.flac"
   ],
   "harmonic_journey|None|None|None": [
    "/lib/17.flac",
@@ -14,15 +14,14 @@
    "/lib/25.flac",
    "/lib/13.flac",
    "/lib/19.flac",
-   "/lib/27.flac",
-   "/lib/35.flac",
-   "/lib/26.flac",
-   "/lib/30.flac",
+   "/lib/06.flac",
+   "/lib/08.flac",
    "/lib/12.flac",
    "/lib/16.flac",
-   "/lib/24.flac",
+   "/lib/30.flac",
    "/lib/18.flac",
    "/lib/09.flac",
+   "/lib/20.flac",
    "/lib/07.flac",
    "/lib/28.flac",
    "/lib/29.flac",
@@ -30,11 +29,12 @@
    "/lib/05.flac",
    "/lib/32.flac",
    "/lib/22.flac",
-   "/lib/20.flac",
-   "/lib/08.flac",
-   "/lib/06.flac",
-   "/lib/11.flac",
-   "/lib/10.flac"
+   "/lib/24.flac",
+   "/lib/26.flac",
+   "/lib/35.flac",
+   "/lib/27.flac",
+   "/lib/10.flac",
+   "/lib/11.flac"
   ],
   "peak_time|None|6|peak_time": [
    "/lib/07.flac",
