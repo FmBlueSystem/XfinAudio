@@ -150,3 +150,42 @@ def test_a_fit_whose_only_candidate_drifts_still_replaces_every_slot() -> None:
 
     assert _paths(fitted.ordered_tracks)[-1] == "/far.flac"
     assert all(track.release_year != 1975 for track in fitted.ordered_tracks)
+
+
+def test_an_empty_list_grows_from_its_first_track_instead_of_crashing() -> None:
+    # The only gap of an empty list has no neighbour, so there is no transition to price.
+    first = engine_track("/first.flac", bpm=120.0, key="8A", energy=5)
+    second = engine_track("/second.flac", bpm=121.0, key="8A", energy=5)
+    empty = pinned_extend(first).model_copy(update={"ordered_tracks": [], "transition_scores": [], "total_score": 0.0})
+
+    grown, outside = recommendation_extended(empty, [first, second], 2)
+
+    assert sorted(_paths(grown.ordered_tracks)) == ["/first.flac", "/second.flac"]
+    assert len(grown.transition_scores) == 1
+    assert outside == 0
+
+
+def test_a_one_track_list_grows_around_its_track() -> None:
+    only = engine_track("/only.flac", bpm=120.0, key="8A", energy=5)
+    near = engine_track("/near.flac", bpm=121.0, key="8A", energy=5)
+
+    grown, _ = recommendation_extended(pinned_extend(only), [near], 3)
+
+    assert sorted(_paths(grown.ordered_tracks)) == ["/near.flac", "/only.flac"]
+    assert grown.total_score == sum(score.total_score for score in grown.transition_scores)
+
+
+def test_inside_the_band_an_outside_genre_track_comes_before_an_in_genre_one_past_it() -> None:
+    # The documented trade-off (help-5): the band outranks the genre filter in the
+    # banded run, because the genre-first order kept only about a third of the
+    # narrowing on a real library. The genre filter still decides the normal run.
+    listed, climb, near = _climbing_list()
+    recommendation = pinned_extend(*listed)
+    in_genre = frozenset(_paths(listed) + _paths(climb))
+
+    grown, outside = recommendation_extended(recommendation, [*climb, *near], 8, in_genre_paths=in_genre)
+
+    assert len(grown.ordered_tracks) == 8
+    assert set_drift(grown.ordered_tracks) <= MAX_SET_BPM_DRIFT_PERCENT
+    assert outside == 2
+    assert not {"/up3.flac", "/up4.flac"} & set(_paths(grown.ordered_tracks))

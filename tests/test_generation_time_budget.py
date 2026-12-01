@@ -1,9 +1,10 @@
 """S8: the generator's extra passes share one time allowance.
 
 `recommend_playlist` may run up to four passes: unbanded, banded, and the
-uncharged fallback of either. The first pass always runs; every extra pass
-starts only while the call's single monotonic deadline has not passed. When it
-has, the fullest list found so far is returned with a warning.
+uncharged fallback of either. The first pass and its uncharged fallback always
+run, so the key-clash charge never shortens a list; the banded pass and its
+fallback start only while the call's single monotonic deadline has not passed.
+When it has, the list found so far is returned with a warning.
 """
 
 from __future__ import annotations
@@ -65,17 +66,34 @@ def _valid(result) -> None:
     assert result.total_score == sum(score.total_score for score in result.transition_scores)
 
 
-def test_a_spent_allowance_skips_the_uncharged_fallback_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_spent_allowance_still_runs_the_first_fallback_and_skips_the_band(monkeypatch: pytest.MonkeyPatch) -> None:
     passes = _count_passes(monkeypatch)
     # An injected clock that jumps a minute on every reading: the allowance is
-    # gone as soon as the first pass returns.
+    # gone as soon as the first pass returns. The first pass's uncharged fallback
+    # is exempt -- the charge never shortens a list -- so only the band is skipped.
     ticks = iter(range(0, 10_000, 60))
 
     result = _chill(time_budget_seconds=30.0, clock=lambda: float(next(ticks)))
 
-    assert passes == [False]
+    assert passes == [False, False]
     _valid(result)
+    assert len(result.ordered_tracks) == FIXTURE["target_count"]
+    assert result.warnings.count(GENERATION_TIME_BUDGET_WARNING) == 1
+
+
+def test_a_spent_budget_on_the_chill_pool_still_returns_twenty_of_twenty() -> None:
+    result = _chill(time_budget_seconds=0.0)
+
+    _valid(result)
+    assert len(result.ordered_tracks) == FIXTURE["target_count"] == 20
     assert GENERATION_TIME_BUDGET_WARNING in result.warnings
+    assert not any(warning.startswith("Track count shortfall") for warning in result.warnings)
+
+
+def test_the_warning_names_what_was_skipped() -> None:
+    assert GENERATION_TIME_BUDGET_WARNING == (
+        "Generation time budget exhausted; the narrower opening-tempo list was not fully tried"
+    )
 
 
 def test_a_spent_allowance_skips_the_band_and_keeps_the_full_unbanded_list(monkeypatch: pytest.MonkeyPatch) -> None:

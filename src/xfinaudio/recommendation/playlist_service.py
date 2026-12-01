@@ -44,7 +44,7 @@ MAX_ADJACENT_BPM_DIFFERENCE_PERCENT = 3.0
 # to a real pass -- a whole three-variant prep takes about 11 s on a 10 000-track
 # library -- so it only bounds a pathological call.
 GENERATION_TIME_BUDGET_SECONDS = 20.0
-GENERATION_TIME_BUDGET_WARNING = "Generation time budget exhausted; the fullest list found so far was kept"
+GENERATION_TIME_BUDGET_WARNING = "Generation time budget exhausted; the narrower opening-tempo list was not fully tried"
 # How many candidates the optimizer gets per slot it will fill. The set is ~15
 # tracks; handing the sequencer 120 and trimming the result to 15 is the wrong
 # shape of work, and it is what made a set cost seconds. Cost climbs far faster
@@ -533,6 +533,9 @@ def recommendation_extended(
     if band is not None:
         banded_tracks, banded_outside = grow(
             [
+                # The band outranks the genre filter here (S8): trying in-genre tracks
+                # outside the band before outside-genre ones inside it kept only about
+                # a third of the narrowing on a real library (help-5).
                 ([track for track in in_genre_pool if track.path in band], False),
                 ([track for track in outside_pool if track.path in band], True),
                 (in_genre_pool, False),
@@ -710,6 +713,7 @@ def recommendation_fitted(
     if band is not None:
         banded_tracks, banded_replaced = fit(
             [
+                # Band before genre filter, as in `recommendation_extended`.
                 [track for track in in_genre_pool if track.path in band],
                 [track for track in outside_pool if track.path in band],
                 in_genre_pool,
@@ -1159,12 +1163,18 @@ def _best_extension(
                 new.append(_transition_score(left, candidate, scoring_config, cache))
             if right is not None:
                 new.append(_transition_score(candidate, right, scoring_config, cache))
-            key = (min(new), sum(new) - broken.get(gap, 0.0))
+            # An empty list has one gap and no neighbour: the first track has no transition to price.
+            key = (min(new), sum(new) - broken.get(gap, 0.0)) if new else (0.0, 0.0)
             if best is None or key > best[0]:
                 best = (key, candidate, gap)
             # Only allowed interior gaps carry a broken transition, so this is
             # exactly a (candidate, interior gap) pair.
-            is_repair = gap in broken and broken[gap] < _REPAIR_SCORE_THRESHOLD and min(new) >= _REPAIR_SCORE_THRESHOLD
+            is_repair = (
+                bool(new)
+                and gap in broken
+                and broken[gap] < _REPAIR_SCORE_THRESHOLD
+                and min(new) >= _REPAIR_SCORE_THRESHOLD
+            )
             if is_repair:
                 repair_key = (min(new), -broken[gap])
                 if best_repair is None or repair_key > best_repair[0]:
@@ -1243,12 +1253,13 @@ def recommend_playlist(
     A list that fills its slot may hold a slightly different number of tracks
     or minutes above the slot than the uncharged search would have.
 
-    ``time_budget_seconds`` is one allowance for every pass of the call, read
-    from ``clock`` (monotonic) once. The first pass always runs; the banded pass
-    and either uncharged fallback start only before the deadline. Once it has
-    passed, the fullest list found so far is returned -- the same keep rules
-    still choose between the lists that did run -- with
-    ``GENERATION_TIME_BUDGET_WARNING``. ``None`` runs every pass.
+    ``time_budget_seconds`` is one allowance for the extra passes of the call,
+    read from ``clock`` (monotonic) once. The first pass and its uncharged
+    fallback always run, so the charge never shortens a list; the banded pass
+    and its uncharged fallback start only before the deadline. Once it has
+    passed, the unbanded list (or the banded one, when it ran and the keep rules
+    prefer it) is returned with ``GENERATION_TIME_BUDGET_WARNING``. ``None``
+    runs every pass.
     """
     allowance = _PassAllowance(clock, time_budget_seconds)
     result = _guarded_passes(
@@ -1305,8 +1316,10 @@ def _guarded_passes(
     anchor_bpm_band: bool,
 ) -> PlaylistRecommendation:
     """The unbanded pass, then the banded one when readiness would flag it (`recommend_playlist`)."""
+    # The first pass's uncharged fallback is exempt from the allowance: it is what
+    # keeps the 2.51.0 guarantee that the key-clash charge never shortens a list.
     unbanded, band_applies = _charge_guarded_pass(
-        allowance,
+        None,
         tracks,
         strategy_name,
         controls,
@@ -1347,7 +1360,7 @@ def _guarded_passes(
 
 
 def _charge_guarded_pass(
-    allowance: _PassAllowance,
+    allowance: _PassAllowance | None,
     tracks: list[TrackRecord],
     strategy_name: StrategyName | str,
     controls: DJControls | None,
@@ -1374,8 +1387,9 @@ def _charge_guarded_pass(
     large enough to steer a beam search away from the only paths that finish: a
     real Rock 80s chill-arc list of 20 came back as its opening alone.
 
-    The uncharged search is an extra pass, so it waits on ``allowance``; without
-    it the charged list is all there is.
+    With an ``allowance`` the uncharged search is an extra pass that waits on it,
+    and without time left the charged list is all there is. ``None`` exempts it:
+    the first pass of a call always gets its fallback.
     """
     arguments = (
         tracks,
@@ -1396,7 +1410,7 @@ def _charge_guarded_pass(
         charged, target_count, target_duration_minutes, played_seconds_per_track
     ):
         return charged, band_applies
-    if not allowance.allows_another_pass():
+    if allowance is not None and not allowance.allows_another_pass():
         return charged, band_applies
     uncharged, _, _ = _recommend_playlist_pass(*arguments, banded=banded, key_clash_charge=False)
     if len(charged.ordered_tracks) < len(uncharged.ordered_tracks) or _played_duration(
