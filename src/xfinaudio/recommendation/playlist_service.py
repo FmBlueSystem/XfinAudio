@@ -5,6 +5,8 @@ from __future__ import annotations
 import contextlib
 import math
 import re
+import time
+from collections.abc import Callable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from functools import cache
@@ -38,6 +40,11 @@ from xfinaudio.recommendation.strategies import (
 )
 
 MAX_ADJACENT_BPM_DIFFERENCE_PERCENT = 3.0
+# One allowance for every pass of a `recommend_playlist` call (S8). Generous next
+# to a real pass -- a whole three-variant prep takes about 11 s on a 10 000-track
+# library -- so it only bounds a pathological call.
+GENERATION_TIME_BUDGET_SECONDS = 20.0
+GENERATION_TIME_BUDGET_WARNING = "Generation time budget exhausted; the narrower opening-tempo list was not fully tried"
 # How many candidates the optimizer gets per slot it will fill. The set is ~15
 # tracks; handing the sequencer 120 and trimming the result to 15 is the wrong
 # shape of work, and it is what made a set cost seconds. Cost climbs far faster
@@ -470,6 +477,14 @@ def recommendation_extended(
     closing track or inside the manual prefix. The result is rescored, and the
     engine's track-count shortfall line is restated for the new length.
 
+    The opening-tempo guard generation uses holds here too (S8): a grown list
+    readiness accepts is returned exactly as above. Only when readiness would
+    flag its «Rango de BPM» is it grown again with the candidates inside the
+    15 % band around the list's opening tried first (`bpm_band.anchored_band`),
+    the rest of the pool still following when they run out. That list is kept
+    only when it is no shorter -- as many tracks, no fewer known minutes, no
+    more untimed tracks -- and narrower (`_band_is_worth_it`).
+
     Returns the grown recommendation and how many added tracks came from outside
     ``in_genre_paths``. A set that cannot grow is returned unchanged with ``0``.
     """
@@ -505,46 +520,31 @@ def recommendation_extended(
         and candidate.metadata_status == "complete"
     ]
     scoring_config = transition_scoring_config(recommendation.strategy.weights, spectral_cohesion=spectral_cohesion)
-    listed = RepeatIndex(ordered)
-    same_song_keys = [key for track in ordered if (key := _same_song_key(track)) is not None]
-    manual_prefix_length = _manual_prefix_length(ordered, pool.controls)
     cache: dict[tuple, TransitionScore] = {}
-    added = 0
-    added_outside = 0
-    while len(ordered) < target_count:
-        placement = _best_extension(
-            _usable(in_genre_pool, present, listed, same_song_keys),
-            ordered,
-            pool.preserved,
-            manual_prefix_length,
-            scoring_config,
-            cache,
-        )
-        from_outside = False
-        if placement is None:
-            placement = _best_extension(
-                _usable(outside_pool, present, listed, same_song_keys),
-                ordered,
-                pool.preserved,
-                manual_prefix_length,
-                scoring_config,
-                cache,
-            )
-            from_outside = placement is not None
-        if placement is None:
-            break
-        candidate, gap = placement
-        ordered.insert(gap, candidate)
-        present.add(candidate.path)
-        listed.add(candidate)
-        song = _same_song_key(candidate)
-        if song is not None:
-            same_song_keys.append(song)
-        added += 1
-        if from_outside:
-            added_outside += 1
-    if not added:
+    manual_prefix_length = _manual_prefix_length(ordered, pool.controls)
+
+    def grow(tiers: list[tuple[list[TrackRecord], bool]]) -> tuple[list[TrackRecord], int]:
+        return _grown(ordered, target_count, tiers, pool.preserved, manual_prefix_length, scoring_config, cache)
+
+    grown_tracks, added_outside = grow([(in_genre_pool, False), (outside_pool, True)])
+    if len(grown_tracks) == len(ordered):
         return recommendation, 0
+    band = _edit_band(ordered, [*in_genre_pool, *outside_pool], grown_tracks)
+    if band is not None:
+        banded_tracks, banded_outside = grow(
+            [
+                # The band outranks the genre filter here (S8): trying in-genre tracks
+                # outside the band before outside-genre ones inside it kept only about
+                # a third of the narrowing on a real library (help-5).
+                ([track for track in in_genre_pool if track.path in band], False),
+                ([track for track in outside_pool if track.path in band], True),
+                (in_genre_pool, False),
+                (outside_pool, True),
+            ]
+        )
+        if _band_is_worth_it(banded_tracks, grown_tracks, None):
+            grown_tracks, added_outside = banded_tracks, banded_outside
+    ordered = grown_tracks
 
     transition_scores = _score_ordered_tracks(ordered, scoring_config)
     grown = recommendation.model_copy(
@@ -556,6 +556,76 @@ def recommendation_extended(
         }
     )
     return grown, added_outside
+
+
+def _grown(
+    listed_tracks: list[TrackRecord],
+    target_count: int,
+    tiers: list[tuple[list[TrackRecord], bool]],
+    preserved: set[str],
+    manual_prefix_length: int,
+    scoring_config: TransitionScoringConfig,
+    cache: dict[tuple, TransitionScore],
+) -> tuple[list[TrackRecord], int]:
+    """Grow a copy of *listed_tracks* one best pair at a time (`recommendation_extended`).
+
+    Each step tries the candidate ``tiers`` in order and takes the first that can
+    place a track; a tier's flag says its tracks come from outside the genre
+    filter. Returns the grown list and how many outside tracks it took.
+    """
+    ordered = list(listed_tracks)
+    present = {track.path for track in ordered}
+    listed = RepeatIndex(ordered)
+    same_song_keys = [key for track in ordered if (key := _same_song_key(track)) is not None]
+    added_outside = 0
+    while len(ordered) < target_count:
+        placement: tuple[TrackRecord, int] | None = None
+        from_outside = False
+        for tier, outside in tiers:
+            placement = _best_extension(
+                _usable(tier, present, listed, same_song_keys),
+                ordered,
+                preserved,
+                manual_prefix_length,
+                scoring_config,
+                cache,
+            )
+            if placement is not None:
+                from_outside = outside
+                break
+        if placement is None:
+            break
+        candidate, gap = placement
+        ordered.insert(gap, candidate)
+        present.add(candidate.path)
+        listed.add(candidate)
+        song = _same_song_key(candidate)
+        if song is not None:
+            same_song_keys.append(song)
+        if from_outside:
+            added_outside += 1
+    return ordered, added_outside
+
+
+def _edit_band(
+    kept: list[TrackRecord], candidates: list[TrackRecord], proposed: list[TrackRecord]
+) -> frozenset[str] | None:
+    """The candidates inside an edit's opening band, or ``None`` when the guard does not apply.
+
+    It applies only when readiness would flag the *proposed* list's «Rango de
+    BPM». The band is anchored on the first track of *kept* with a valid tempo --
+    the tracks the edit leaves in place, the list's own opening first -- and on
+    the proposed list's opening when the edit keeps none. The window is chosen
+    with the kept tracks counted, so it is the one the list already lives in.
+    """
+    if not exceeds_set_drift(set_drift(proposed)):
+        return None
+    anchor = next((track for track in [*kept, *proposed] if is_valid_bpm(track.bpm)), None)
+    if anchor is None:
+        return None
+    kept_paths = frozenset(track.path for track in kept)
+    inside = anchored_band([*kept, *candidates], float(anchor.bpm or 0.0), keep_paths=kept_paths)
+    return frozenset(track.path for track in inside if track.path not in kept_paths)
 
 
 def recommendation_fitted(
@@ -588,6 +658,12 @@ def recommendation_fitted(
     neighbour its own slot is priced against. A slot with no candidate keeps its
     track, so the caller can report what stayed outside and why. The result is
     rescored; a list that needs no replacement is returned unchanged.
+
+    The opening-tempo guard holds as in `recommendation_extended` (S8): only a
+    fitted list readiness would flag for «Rango de BPM» is fitted again with the
+    candidates inside the band around the first track the fit keeps tried first,
+    and that list is kept only when it replaces as many tracks, is no shorter and
+    is narrower.
     """
     ordered = list(recommendation.ordered_tracks)
     pool = _edit_pool(
@@ -620,29 +696,33 @@ def recommendation_fitted(
     ]
     scoring_config = transition_scoring_config(recommendation.strategy.weights, spectral_cohesion=spectral_cohesion)
     cache: dict[tuple, TransitionScore] = {}
-    replaced = False
-    for index, listed in enumerate(list(ordered)):
-        if in_year_range(listed, year_min, year_max) or listed.path in pool.preserved:
-            continue
-        present = {track.path for track in ordered}
-        # The leaving track is not a candidate for its own slot, but the songs the rest of
-        # the list keeps are still songs it may not double.
-        kept = [track for position, track in enumerate(ordered) if position != index]
-        listed = RepeatIndex(kept)
-        same_song_keys = [key for track in kept if (key := _same_song_key(track)) is not None]
-        chosen = _period_fit(
-            _usable(in_genre_pool, present, listed, same_song_keys), ordered, index, scoring_config, cache
-        )
-        if chosen is None:
-            chosen = _period_fit(
-                _usable(outside_pool, present, listed, same_song_keys), ordered, index, scoring_config, cache
-            )
-        if chosen is None:
-            continue
-        ordered[index] = chosen
-        replaced = True
+    leaving = [
+        index
+        for index, track in enumerate(ordered)
+        if not in_year_range(track, year_min, year_max) and track.path not in pool.preserved
+    ]
+
+    def fit(tiers: list[list[TrackRecord]]) -> tuple[list[TrackRecord], int]:
+        return _fitted_slots(ordered, leaving, tiers, scoring_config, cache)
+
+    fitted_tracks, replaced = fit([in_genre_pool, outside_pool])
     if not replaced:
         return recommendation
+    staying = [track for index, track in enumerate(ordered) if index not in leaving]
+    band = _edit_band(staying, [*in_genre_pool, *outside_pool], fitted_tracks)
+    if band is not None:
+        banded_tracks, banded_replaced = fit(
+            [
+                # Band before genre filter, as in `recommendation_extended`.
+                [track for track in in_genre_pool if track.path in band],
+                [track for track in outside_pool if track.path in band],
+                in_genre_pool,
+                outside_pool,
+            ]
+        )
+        if banded_replaced >= replaced and _band_is_worth_it(banded_tracks, fitted_tracks, None):
+            fitted_tracks = banded_tracks
+    ordered = fitted_tracks
     transition_scores = _score_ordered_tracks(ordered, scoring_config)
     return recommendation.model_copy(
         update={
@@ -651,6 +731,35 @@ def recommendation_fitted(
             "total_score": sum(score.total_score for score in transition_scores),
         }
     )
+
+
+def _fitted_slots(
+    listed_tracks: list[TrackRecord],
+    leaving: list[int],
+    tiers: list[list[TrackRecord]],
+    scoring_config: TransitionScoringConfig,
+    cache: dict[tuple, TransitionScore],
+) -> tuple[list[TrackRecord], int]:
+    """Fill each *leaving* slot of a copy of *listed_tracks* from the first tier that fits it.
+
+    Returns the fitted list and how many slots took a new track (`recommendation_fitted`).
+    """
+    ordered = list(listed_tracks)
+    replaced = 0
+    for index in leaving:
+        present = {track.path for track in ordered}
+        # The leaving track is not a candidate for its own slot, but the songs the rest of
+        # the list keeps are still songs it may not double.
+        kept = [track for position, track in enumerate(ordered) if position != index]
+        listed = RepeatIndex(kept)
+        same_song_keys = [key for track in kept if (key := _same_song_key(track)) is not None]
+        for tier in tiers:
+            chosen = _period_fit(_usable(tier, present, listed, same_song_keys), ordered, index, scoring_config, cache)
+            if chosen is not None:
+                ordered[index] = chosen
+                replaced += 1
+                break
+    return ordered, replaced
 
 
 def known_release_year(track: TrackRecord) -> int | None:
@@ -1054,12 +1163,18 @@ def _best_extension(
                 new.append(_transition_score(left, candidate, scoring_config, cache))
             if right is not None:
                 new.append(_transition_score(candidate, right, scoring_config, cache))
-            key = (min(new), sum(new) - broken.get(gap, 0.0))
+            # An empty list has one gap and no neighbour: the first track has no transition to price.
+            key = (min(new), sum(new) - broken.get(gap, 0.0)) if new else (0.0, 0.0)
             if best is None or key > best[0]:
                 best = (key, candidate, gap)
             # Only allowed interior gaps carry a broken transition, so this is
             # exactly a (candidate, interior gap) pair.
-            is_repair = gap in broken and broken[gap] < _REPAIR_SCORE_THRESHOLD and min(new) >= _REPAIR_SCORE_THRESHOLD
+            is_repair = (
+                bool(new)
+                and gap in broken
+                and broken[gap] < _REPAIR_SCORE_THRESHOLD
+                and min(new) >= _REPAIR_SCORE_THRESHOLD
+            )
             if is_repair:
                 repair_key = (min(new), -broken[gap])
                 if best_repair is None or repair_key > best_repair[0]:
@@ -1085,6 +1200,8 @@ def recommend_playlist(
     loudness_band: LoudnessBand = DEFAULT_LOUDNESS_BAND,
     arc_strategy: str | None = None,
     anchor_bpm_band: bool = True,
+    time_budget_seconds: float | None = GENERATION_TIME_BUDGET_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
 ) -> PlaylistRecommendation:
     """Recommend a playlist using a strategy profile and optional DJ controls.
 
@@ -1135,8 +1252,74 @@ def recommend_playlist(
     requested count or slot, the uncharged search runs and the fuller list wins.
     A list that fills its slot may hold a slightly different number of tracks
     or minutes above the slot than the uncharged search would have.
+
+    ``time_budget_seconds`` is one allowance for the extra passes of the call,
+    read from ``clock`` (monotonic) once. The first pass and its uncharged
+    fallback always run, so the charge never shortens a list; the banded pass
+    and its uncharged fallback start only before the deadline. Once it has
+    passed, the unbanded list (or the banded one, when it ran and the keep rules
+    prefer it) is returned with ``GENERATION_TIME_BUDGET_WARNING``. ``None``
+    runs every pass.
     """
+    allowance = _PassAllowance(clock, time_budget_seconds)
+    result = _guarded_passes(
+        allowance,
+        tracks,
+        strategy_name,
+        controls,
+        weights_override,
+        strategy_registry,
+        spectral_cohesion,
+        target_count,
+        target_duration_minutes,
+        played_seconds_per_track,
+        color_anchor_path,
+        loudness_band,
+        arc_strategy,
+        anchor_bpm_band=anchor_bpm_band,
+    )
+    if not allowance.exhausted:
+        return result
+    return result.model_copy(update={"warnings": [*result.warnings, GENERATION_TIME_BUDGET_WARNING]})
+
+
+class _PassAllowance:
+    """One monotonic deadline shared by every extra pass of a `recommend_playlist` call."""
+
+    def __init__(self, clock: Callable[[], float], seconds: float | None) -> None:
+        self._clock = clock
+        self._deadline = None if seconds is None else clock() + seconds
+        self.exhausted = False
+
+    def allows_another_pass(self) -> bool:
+        """Whether an extra pass may start; a refusal is remembered for the warning."""
+        if self._deadline is not None and self._clock() >= self._deadline:
+            self.exhausted = True
+        return not self.exhausted
+
+
+def _guarded_passes(
+    allowance: _PassAllowance,
+    tracks: list[TrackRecord],
+    strategy_name: StrategyName | str,
+    controls: DJControls | None,
+    weights_override: ScoringWeights | None,
+    strategy_registry: StrategyRegistry | None,
+    spectral_cohesion: float,
+    target_count: int | None,
+    target_duration_minutes: float | None,
+    played_seconds_per_track: float | None,
+    color_anchor_path: str | None,
+    loudness_band: LoudnessBand,
+    arc_strategy: str | None,
+    *,
+    anchor_bpm_band: bool,
+) -> PlaylistRecommendation:
+    """The unbanded pass, then the banded one when readiness would flag it (`recommend_playlist`)."""
+    # The first pass's uncharged fallback is exempt from the allowance: it is what
+    # keeps the 2.51.0 guarantee that the key-clash charge never shortens a list.
     unbanded, band_applies = _charge_guarded_pass(
+        None,
         tracks,
         strategy_name,
         controls,
@@ -1153,7 +1336,10 @@ def recommend_playlist(
     )
     if not (anchor_bpm_band and band_applies and exceeds_set_drift(set_drift(unbanded.ordered_tracks))):
         return unbanded
+    if not allowance.allows_another_pass():
+        return unbanded
     banded, _ = _charge_guarded_pass(
+        allowance,
         tracks,
         strategy_name,
         controls,
@@ -1168,12 +1354,13 @@ def recommend_playlist(
         arc_strategy,
         banded=True,
     )
-    if _band_is_worth_it(banded, unbanded, played_seconds_per_track):
+    if _band_is_worth_it(banded.ordered_tracks, unbanded.ordered_tracks, played_seconds_per_track):
         return banded
     return unbanded
 
 
 def _charge_guarded_pass(
+    allowance: _PassAllowance | None,
     tracks: list[TrackRecord],
     strategy_name: StrategyName | str,
     controls: DJControls | None,
@@ -1199,6 +1386,10 @@ def _charge_guarded_pass(
     number of tracks or minutes above the slot than the uncharged one. The charge is
     large enough to steer a beam search away from the only paths that finish: a
     real Rock 80s chill-arc list of 20 came back as its opening alone.
+
+    With an ``allowance`` the uncharged search is an extra pass that waits on it,
+    and without time left the charged list is all there is. ``None`` exempts it:
+    the first pass of a call always gets its fallback.
     """
     arguments = (
         tracks,
@@ -1218,6 +1409,8 @@ def _charge_guarded_pass(
     if not charge_applied or not _came_up_short(
         charged, target_count, target_duration_minutes, played_seconds_per_track
     ):
+        return charged, band_applies
+    if allowance is not None and not allowance.allows_another_pass():
         return charged, band_applies
     uncharged, _, _ = _recommend_playlist_pass(*arguments, banded=banded, key_clash_charge=False)
     if len(charged.ordered_tracks) < len(uncharged.ordered_tracks) or _played_duration(
@@ -1248,8 +1441,8 @@ def _came_up_short(
 
 
 def _band_is_worth_it(
-    banded: PlaylistRecommendation,
-    unbanded: PlaylistRecommendation,
+    banded: list[TrackRecord],
+    unbanded: list[TrackRecord],
     played_seconds_per_track: float | None,
 ) -> bool:
     """Whether the banded list is no shorter than the unbanded one and narrows its BPM spread.
@@ -1259,15 +1452,13 @@ def _band_is_worth_it(
     seconds and as one more untimed track, so it can only make the banded list
     read shorter, never fine.
     """
-    if len(banded.ordered_tracks) < len(unbanded.ordered_tracks):
+    if len(banded) < len(unbanded):
         return False
-    if _untimed_count(banded.ordered_tracks) > _untimed_count(unbanded.ordered_tracks):
+    if _untimed_count(banded) > _untimed_count(unbanded):
         return False
-    if _played_duration(banded.ordered_tracks, played_seconds_per_track) < _played_duration(
-        unbanded.ordered_tracks, played_seconds_per_track
-    ):
+    if _played_duration(banded, played_seconds_per_track) < _played_duration(unbanded, played_seconds_per_track):
         return False
-    return set_drift(banded.ordered_tracks) < set_drift(unbanded.ordered_tracks)
+    return set_drift(banded) < set_drift(unbanded)
 
 
 def _untimed_count(tracks: list[TrackRecord]) -> int:
