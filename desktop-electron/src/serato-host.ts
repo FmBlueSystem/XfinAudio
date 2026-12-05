@@ -2,7 +2,7 @@ import path from 'node:path';
 import {lstat,realpath} from 'node:fs/promises';
 export interface Preview {previewId:string;filename:string;destinationLabel:string;trackCount:number;readiness:string;warnings:string[];blockers:string[];canCommit:boolean;parentsToCreate:string[];backup:{required:boolean};crates?:TreeCrate[];phaseReason?:string;}
 export interface TreeCrate {name:string;trackCount:number;action:string;}
-export interface Receipt {receiptId:string;filename:string;destinationLabel:string;trackCount:number;validated:true;backupCreated:boolean;parentsCreated:string[];files?:{name:string;trackCount:number}[];}
+export interface Receipt {receiptId:string;filename:string;destinationLabel:string;trackCount:number;validated:true;backupCreated:boolean;parentsCreated:string[];files?:{name:string;trackCount:number}[];notices?:string[];}
 /** What one quick export answered: a receipt, a block, a missing destination, or a native cancellation. */
 export type QuickExportResult={status:'exported';receipt:Receipt}|{status:'cancelled'}|{status:'blocked';filename:string;blockers:string[]}|{status:'needs_destination'};
 /** `%%` is how Serato nests crates; the user reads a nested ancestor as «XfinAudio › Metadata». */

@@ -211,3 +211,10 @@ test('a one-click export never carries a split, so it writes today\'s single cra
   assert.equal(f.controller.notice, 'Crate «Mi sesión» exportado a Serato');
   assert.equal(f.controller.detail, 'Mi sesión.crate · _Serato_ · dd · 2 pistas', 'the single-crate receipt reads exactly as before');
 });
+test('a receipt for a list not saved in XfinAudio says so once in the notice detail (MixExport P14)', async () => {
+  const unsaved = { ...receipt, notices: ['Esta lista no está guardada en XfinAudio'] };
+  const f = fixture({ quickSeratoExport: async () => ({ status: 'exported', receipt: unsaved }) }); await f.controller.export(source, 'Mi sesión');
+  assert.equal(f.controller.detail.match(/Esta lista no está guardada en XfinAudio/g)?.length, 1);
+  const g = fixture(); await g.controller.export(source, 'Mi sesión');
+  assert.doesNotMatch(g.controller.detail, /no está guardada/);
+});

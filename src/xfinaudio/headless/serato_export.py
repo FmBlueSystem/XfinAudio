@@ -60,6 +60,9 @@ LOGGER = logging.getLogger(__name__)
 # Every crate of a tree is bounded like the source: the same 500 track references.
 MAX_CRATE_TRACK_REFERENCES = 500
 STALE_COHESION_MESSAGE = "La cohesión espectral cambió desde la vista previa; vuelve a previsualizar la exportación"
+# MixExport reads Serato crates, never this app's memory: the current review is the one
+# source that exists nowhere else, so its receipt says so once (MixExport P14).
+UNSAVED_LIST_NOTICE = "Esta lista no está guardada en XfinAudio"
 # The three split choices the export screen offers; an absent one is today's contract.
 PreviewSplitMode = Literal["none", "every", "phases"]
 PREVIEW_SPLIT_MODES: tuple[str, ...] = ("none", "every", "phases")
@@ -575,6 +578,8 @@ class SeratoExporter:
             receipt["files"] = [
                 {"name": crate.plan.target_path.name, "trackCount": crate.plan.track_count} for crate in crates
             ]
+        if preview.source.selector.get("kind") == "review":
+            receipt["notices"] = [UNSAVED_LIST_NOTICE]
         self.receipts[receipt_id] = (receipt, preview, written[0][1])
         self.completed[preview_id] = receipt_id
         return copy.deepcopy(receipt)

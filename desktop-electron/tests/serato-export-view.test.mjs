@@ -259,3 +259,11 @@ test('a phases preview lists its phase crates like segments and explains a set i
     assert.doesNotMatch(text(f.get('proposal')), /sin dividir/, 'a reason this screen does not know is never invented');
   } finally { f.restore(); }
 });
+test('the receipt shows the unsaved-list notice once and a saved one shows none (MixExport P14)', () => {
+  const f = fixture(); try {
+    f.controller.receipt = { receiptId: 'r', filename: 'Confirmado.crate', destinationLabel: 'Subcrates', trackCount: 2, validated: true, backupCreated: false, notices: ['Esta lista no está guardada en XfinAudio'] }; f.render();
+    assert.equal(text(f.get('receipt')).match(/Esta lista no está guardada en XfinAudio/g)?.length, 1);
+    f.controller.receipt = { receiptId: 's', filename: 'Guardada.crate', destinationLabel: 'Subcrates', trackCount: 2, validated: true, backupCreated: false }; f.render();
+    assert.doesNotMatch(text(f.get('receipt')), /no está guardada/);
+  } finally { f.restore(); }
+});

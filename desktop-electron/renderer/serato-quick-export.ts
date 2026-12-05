@@ -1,9 +1,13 @@
 import { errorCode, userErrorMessage } from './errors.js';
 import { parentCrateLabel } from './serato-export.js';
 import type { SeratoDestination, SeratoExportHost, SeratoExportSource } from './serato-export.js';
+/** What the core says once about the exported list, such as a list not saved in XfinAudio (MixExport P14). */
+function receiptNotices(notices: unknown): string[] {
+  return Array.isArray(notices) ? notices.filter((notice): notice is string => typeof notice === 'string' && notice !== '') : [];
+}
 
 /** The receipt main returns after a validated crate write; the renderer only handles its opaque id. */
-export interface SeratoQuickReceipt { receiptId: string; filename: string; destinationLabel: string; trackCount: number; validated: true; backupCreated: boolean; parentsCreated: string[]; }
+export interface SeratoQuickReceipt { receiptId: string; filename: string; destinationLabel: string; trackCount: number; validated: true; backupCreated: boolean; parentsCreated: string[]; notices?: string[]; }
 /** What one quick export answered: a receipt, a block, a missing destination, or a native cancellation. */
 export type SeratoQuickResult =
   | { status: 'exported'; receipt: SeratoQuickReceipt }
@@ -111,7 +115,7 @@ export class SeratoQuickExportController {
       this.receipt = receipt; this.needsDestination = false; this.blockers = []; this.tone = 'success';
       this.notice = `Crate «${crateName(receipt.filename)}» exportado a Serato`;
       const createdParents = Array.isArray(receipt.parentsCreated) ? receipt.parentsCreated.filter((name) => typeof name === 'string') : [];
-      this.detail = [`${receipt.filename} · ${receipt.destinationLabel} · ${receipt.trackCount} ${receipt.trackCount === 1 ? 'pista' : 'pistas'}`, ...createdParentsLine(createdParents)].join(' · ');
+      this.detail = [`${receipt.filename} · ${receipt.destinationLabel} · ${receipt.trackCount} ${receipt.trackCount === 1 ? 'pista' : 'pistas'}`, ...createdParentsLine(createdParents), ...receiptNotices(receipt.notices)].join(' · ');
       return;
     }
     if (result.status === 'blocked') {
