@@ -35,7 +35,7 @@ export interface SeratoExportPreview {
   /** Present only when the set could not be split by phases: the parent is exported alone (S5). */
   phaseReason?: SeratoPhaseSkipReason;
 }
-export interface SeratoExportReceipt { receiptId: string; filename: string; destinationLabel: string; trackCount: number; validated: true; backupCreated: boolean; parentsCreated: string[]; files?: SeratoExportFile[]; }
+export interface SeratoExportReceipt { receiptId: string; filename: string; destinationLabel: string; trackCount: number; validated: true; backupCreated: boolean; parentsCreated: string[]; files?: SeratoExportFile[]; notices?: string[]; }
 /** `%%` is Serato's nesting separator; the user reads a nested ancestor as «XfinAudio › Metadata». */
 export function parentCrateLabel(name: string): string { return name.split('%%').join(' › '); }
 /** A crate file name as the DJ reads it: no extension, and nesting shown as «XfinAudio › Set». */

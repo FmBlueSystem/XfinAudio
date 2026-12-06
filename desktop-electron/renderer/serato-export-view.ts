@@ -116,6 +116,8 @@ export function createSeratoExportView(root: HTMLElement, controller: SeratoExpo
       renderedReceipt = result; receiptInfo.replaceChildren();
       if (result) {
         receiptInfo.append(make('p', `Archivo: ${result.filename}`), make('p', `Destino: ${result.destinationLabel}`), make('p', `${result.trackCount} pistas · Crate validado tras la escritura`), make('p', result.backupCreated ? 'Copia de seguridad creada.' : 'No fue necesario crear una copia de seguridad.', 'field-hint'));
+        // MixExport P14: the core names a list not saved in XfinAudio once, here.
+        for (const notice of result.notices ?? []) if (typeof notice === 'string' && notice) receiptInfo.append(make('p', notice, 'review-notice'));
         // S6: a tree receipt names every crate it wrote, parent first; «Mostrar» opens the parent.
         const written = receiptCrateLines(result.files);
         if (written.length) {
