@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 import platform
@@ -16,18 +17,22 @@ import sys
 import tarfile
 from pathlib import Path
 
-REQUIRED_GATES = {
-    "tests and coverage",
-    "type-check",
-    "lint",
-    "format",
-    "release readiness smoke",
-    "open-source publication docs",
-    "publication artifact hygiene",
-    "source package hygiene",
-    "PyInstaller check-only",
-    "root artifact hygiene",
-}
+
+def runner_gate_names() -> set[str]:
+    """The gates this source's `scripts/release_gate_check.py --run` reports; one list, never a copy."""
+    path = Path(__file__).resolve().parents[2] / "scripts/release_gate_check.py"
+    spec = importlib.util.spec_from_file_location("xfinaudio_release_gate_check", path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"Release gate runner not found: {path}")
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    names = {gate["name"] for gate in runner.build_listed_gates()}
+    if not names:
+        raise ValueError("Release gate runner lists no gates")
+    return names
+
+
+REQUIRED_GATES = runner_gate_names()
 EXCLUDES = ("PySide6", "PySide2", "PyQt6", "PyQt5", "qtpy", "shiboken6", "shiboken2", "xfinaudio.desktop")
 GENERATED = {
     ".git",
