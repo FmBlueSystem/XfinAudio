@@ -33,7 +33,10 @@ explicit license material for FFmpeg and its dependency packages. Nothing is
 resolved from unknown downloads. Native closure is copied, changed to contained
 loader-relative install names and ad-hoc signed only in the new staging tree.
 Audit every native object: architecture, install ID, rpaths, dependency resolution
-and symlink containment. Absolute Homebrew/Cellar/venv references and unresolved
+and symlink containment. As dyld does, `@loader_path` expands from the image's real
+(symlink-resolved) location, so PyInstaller's `_internal/<lib>.dylib` links to
+`essentia/.dylibs/` keep their `@loader_path/../..` rpath inside the bundle, while an
+rpath that escapes from the real location still fails. Absolute Homebrew/Cellar/venv references and unresolved
 non-system dependencies fail. Parenthesized Electron helpers are read through an
 open descriptor to avoid otool-classic archive-member parsing. Helper executables
 use their own loader context. Preserve input hashes and the unchanged gate report.

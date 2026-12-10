@@ -117,7 +117,9 @@ def dependency_closure(executable: Path, *, read=read_info, architecture="arm64"
 
 def audit_binary(binary: Path, root: Path, executable: Path, *, read=read_info, architecture="arm64") -> Info:
     root = root.resolve(strict=True)
-    if not binary.resolve(strict=True).is_relative_to(root):
+    # dyld expands @loader_path from the image's real path, not from a symlink to it.
+    real = binary.resolve(strict=True)
+    if not real.is_relative_to(root):
         raise ValueError("Native binary escapes bundle")
     info, entry_info = read(binary), read(executable)
     if architecture not in info.architectures:
@@ -127,14 +129,14 @@ def audit_binary(binary: Path, root: Path, executable: Path, *, read=read_info, 
     for rpath in info.rpaths:
         if rpath.startswith("/") and not rpath.startswith(SYSTEM):
             raise ValueError("Runtime retains an absolute non-system rpath")
-        if not rpath.startswith(SYSTEM) and not expand(rpath, binary, executable).resolve().is_relative_to(root):
+        if not rpath.startswith(SYSTEM) and not expand(rpath, real, executable).resolve().is_relative_to(root):
             raise ValueError("Runtime rpath escapes bundle")
     for name in info.dependencies:
         if name.startswith(SYSTEM):
             continue
         if name.startswith("/"):
             raise ValueError("Runtime retains an absolute non-system dependency")
-        if not resolve(name, binary, executable, info, entry_info).is_relative_to(root):
+        if not resolve(name, real, executable, info, entry_info).is_relative_to(root):
             raise ValueError("Runtime dependency escapes bundle")
     return info
 
