@@ -185,3 +185,33 @@ def test_symlinked_dylib_pointing_outside_the_bundle_is_rejected(tmp_path):
         m.audit_binary(link, root, link, read=lambda _: info)
     with pytest.raises(ValueError, match="^Bundle symlink escapes runtime$"):
         m.audit_tree(root, link, read=lambda _: info)
+
+
+def test_symlinked_dylib_resolves_dependencies_from_its_real_location(tmp_path):
+    m = module()
+    root = tmp_path / "bundle"
+    real = root / "deep/libx.dylib"
+    real.parent.mkdir(parents=True)
+    real.write_bytes(b"\xcf\xfa\xed\xfe")
+    (root / "dep.dylib").write_bytes(b"\xcf\xfa\xed\xfe")
+    link = root / "libx.dylib"
+    link.symlink_to(real)
+    info = m.Info(("arm64",), ("@loader_path/../dep.dylib",), (), None)
+    assert m.audit_binary(link, root, real, read=lambda _: info) == info
+
+
+def test_symlinked_dylib_dependency_escaping_from_its_real_location_is_rejected(tmp_path):
+    m = module()
+    root = tmp_path / "bundle"
+    root.mkdir()
+    real = root / "libx.dylib"
+    real.write_bytes(b"\xcf\xfa\xed\xfe")
+    (tmp_path / "out.dylib").write_bytes(b"\xcf\xfa\xed\xfe")
+    # From the symlink's own folder the dependency would land on this contained decoy.
+    (root / "out.dylib").write_bytes(b"\xcf\xfa\xed\xfe")
+    link = root / "a/libx.dylib"
+    link.parent.mkdir()
+    link.symlink_to(real)
+    info = m.Info(("arm64",), ("@loader_path/../out.dylib",), (), None)
+    with pytest.raises(ValueError, match="^Runtime dependency escapes bundle$"):
+        m.audit_binary(link, root, real, read=lambda _: info)
