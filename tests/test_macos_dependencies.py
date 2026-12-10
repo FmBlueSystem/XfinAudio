@@ -125,3 +125,63 @@ def test_otool_parenthesized_helper_uses_open_descriptor(tmp_path, monkeypatch):
 
     monkeypatch.setattr(m.subprocess, "check_output", fake)
     assert m.read_info(binary).executable is True
+
+
+def _essentia_bundle(tmp_path, m, rpath):
+    """PyInstaller layout: _internal/<lib> is a symlink to essentia/.dylibs/<lib>."""
+    root = tmp_path / "bundle"
+    real = root / "_internal/essentia/.dylibs/libessentia.dylib"
+    dependency = root / "_internal/libgfortran.dylib"
+    real.parent.mkdir(parents=True)
+    real.write_bytes(b"\xcf\xfa\xed\xfe")
+    dependency.write_bytes(b"\xcf\xfa\xed\xfe")
+    link = root / "_internal/libessentia.dylib"
+    link.symlink_to(real)
+    info = m.Info(("arm64",), ("@rpath/libgfortran.dylib",), (rpath,), "@rpath/libessentia.dylib")
+    return root, link, info
+
+
+def test_symlinked_dylib_expands_loader_path_from_its_real_location(tmp_path):
+    m = module()
+    root, link, info = _essentia_bundle(tmp_path, m, "@loader_path/../..")
+    entry = root / "xfinaudio-core"
+    entry.write_bytes(b"\xcf\xfa\xed\xfe")
+    infos = {
+        entry: m.Info(("arm64",), (), (), None, True),
+        root / "_internal/libgfortran.dylib": m.Info(("arm64",), (), (), "@rpath/libgfortran.dylib"),
+    }
+    assert m.audit_binary(link, root, entry, read=lambda p: infos.get(p, info)) == info
+    inventory = m.audit_tree(root, entry, read=lambda p: infos.get(p, info))
+    assert len(inventory) == 3
+
+
+def test_rpath_escaping_from_the_real_location_is_still_rejected(tmp_path):
+    m = module()
+    root = tmp_path / "bundle"
+    real = root / "libcodec.dylib"
+    real.parent.mkdir()
+    real.write_bytes(b"\xcf\xfa\xed\xfe")
+    info = m.Info(("arm64",), (), ("@loader_path/..",), None)
+    with pytest.raises(ValueError, match="^Runtime rpath escapes bundle$"):
+        m.audit_binary(real, root, real, read=lambda _: info)
+    # The symlink's own directory keeps the rpath inside, but dyld uses the real one.
+    link = root / "a/b/libcodec.dylib"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(real)
+    with pytest.raises(ValueError, match="^Runtime rpath escapes bundle$"):
+        m.audit_binary(link, root, real, read=lambda _: info)
+
+
+def test_symlinked_dylib_pointing_outside_the_bundle_is_rejected(tmp_path):
+    m = module()
+    root = tmp_path / "bundle"
+    root.mkdir()
+    outside = tmp_path / "libcodec.dylib"
+    outside.write_bytes(b"\xcf\xfa\xed\xfe")
+    link = root / "libcodec.dylib"
+    link.symlink_to(outside)
+    info = m.Info(("arm64",), (), ("@loader_path",), None)
+    with pytest.raises(ValueError, match="^Native binary escapes bundle$"):
+        m.audit_binary(link, root, link, read=lambda _: info)
+    with pytest.raises(ValueError, match="^Bundle symlink escapes runtime$"):
+        m.audit_tree(root, link, read=lambda _: info)
