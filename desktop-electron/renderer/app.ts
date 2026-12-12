@@ -56,7 +56,7 @@ import { errorCode,userErrorMessage } from './errors.js';
 import { SavedPlaylistEditor } from './editor.js';
 import { createEditorView } from './editor-view.js';
 import { keyDoubtMarker } from './key-doubt-view.js';
-import { bpmText, buildPrepInput, canSaveAsNew, canSaveReview, filterTracks, formatDuration, formatAudioFormat, formatBitrate, hasPrepMetadata, isCoreFailure, isCoreRestored, normalizePrepName, OperationGate } from './model.js';
+import { bpmText, buildPrepInput, canSaveAsNew, canSaveReview, filterTracks, formatDuration, formatYear, formatAudioFormat, formatBitrate, hasPrepMetadata, isCoreFailure, isCoreRestored, normalizePrepName, OperationGate } from './model.js';
 import type { LibraryResult, MetadataFilter, PlaylistSummary, PrepFields, PrepStrategy, PrepVariant, PrepVariantSummary, Readiness, ReviewResult, Route as ExistingRoute, Track, XfinApi } from './model.js';
 import { renderMetadataPanel } from './metadata.js';
 import type { MetadataReport } from './metadata.js';
@@ -1112,7 +1112,7 @@ function renderTable(target: string, tracks: Track[], transitions: number[] | nu
   table.setAttribute('aria-label', target === 'library-table' ? 'Pistas de la biblioteca' : 'Pistas de la selección');
   const head = make('thead');
   const headers = make('tr');
-  const reviewTitles=['#','PISTA / ARTISTA','BPM','TONALIDAD','ENERGÍA','DURACIÓN',...(transitions?['MEZCLA']:[]),'ESCUCHAR'];
+  const reviewTitles=['#','PISTA / ARTISTA','AÑO','BPM','TONALIDAD','ENERGÍA','DURACIÓN',...(transitions?['MEZCLA']:[]),'ESCUCHAR'];
   const columns:readonly (readonly string[])[]=isLibrary?[['','#'],...LIBRARY_COLUMNS,['','ESCUCHAR']]:reviewTitles.map(title=>['',title]);
   for(const [field,title] of columns){
     const th=make('th');th.scope='col';
@@ -1134,7 +1134,7 @@ function renderTable(target: string, tracks: Track[], transitions: number[] | nu
     name.append(make('strong', track.title || 'Sin título'));
     if (repeated?.rows.has(index)) name.append(make('span', 'Repetida', 'track-badge repeated'));
     if(isLibrary)row.append(name,make('td',track.artist||'No disponible'),make('td',track.genre||'No disponible'));
-    else {name.append(make('span',track.artist||'Artista desconocido'));row.append(name);}
+    else {name.append(make('span',track.artist||'Artista desconocido'));row.append(name,make('td',formatYear(track.year),'numeric muted track-year'));}
     row.append(make('td', bpmText(track), 'numeric'));
     const key = make('td');
     key.append(make('span', track.key || '—', track.key ? 'key-pill' : 'muted'));

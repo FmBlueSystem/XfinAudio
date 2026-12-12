@@ -174,6 +174,10 @@ export function matchesSearch(track: Track, query: string): boolean {
 export function filterTracks(tracks: Track[], query: string, metadata: MetadataFilter): Track[] {
   return tracks.filter((track) => matchesSearch(track, query) && (metadata === 'all' || hasPrepMetadata(track) === (metadata === 'ready')));
 }
+/** A four-digit release year, or «—» when the library does not know a valid one. */
+export function formatYear(value: unknown): string {
+  return Number.isInteger(value) && (value as number) >= 1000 && (value as number) <= 9999 ? String(value) : '—';
+}
 export function formatDuration(value: number | null): string {
   if (value === null || !Number.isFinite(value) || value < 0) return '—';
   const seconds = Math.floor(value);

@@ -261,7 +261,7 @@ test('an edited review asks before opening a saved playlist and discards only wh
 const third={...tracks[1],id:'c'.repeat(64),title:'c'};
 const thirdTrack=third;
 test('the review table labels every transition and «Qué revisar» gives each pending check its fix',async()=>{
- const f=await fixture({generatePrep:async()=>detailed({tracks:[...tracks,thirdTrack],transitionScores:[.8,.42],readinessChecks:[
+ const f=await fixture({generatePrep:async()=>detailed({tracks:[...tracks,thirdTrack].map(track=>({...track,year:2001})),transitionScores:[.8,.42],readinessChecks:[
   {label:'Metadatos requeridos',status:'blocked',detail:'1 pista(s) necesita(n) metadatos de BPM, tonalidad o energía'},
   {label:'Continuidad de BPM',status:'needs_review',detail:'Salto máximo entre BPM vecinos: 7.50%'},
   {label:'Pistas repetidas',status:'ready',detail:'Sin pistas repetidas detectadas'}]})});
@@ -280,6 +280,27 @@ test('the review table labels every transition and «Qué revisar» gives each p
   assert.doesNotMatch(fixes,/Sin pistas repetidas detectadas/,'a ready check is not a pending fix');
   f.click('review-fixes-metadata');await settle();
   assert.equal(document.title,'XfinAudio · Metadatos','the metadata fix opens the metadata route');
+ }finally{f.restore();}
+});
+test('the review table shows each track release year in an AÑO column right after PISTA / ARTISTA',async()=>{
+ const rows=[{...tracks[0],year:1987},{...tracks[1],year:null},{...third,year:'1987-05-01'},{...third,id:'d'.repeat(64),title:'d'}];
+ const f=await fixture({generatePrep:async()=>detailed({tracks:rows,transitionScores:[.8,.8,.8]})});
+ try{
+  await f.generate();
+  const table=f.get('review-table');
+  const headers=all(table).filter(node=>node.tagName==='th').map(node=>node.textContent);
+  assert.deepEqual(headers,['#','PISTA / ARTISTA','AÑO','BPM','TONALIDAD','ENERGÍA','DURACIÓN','MEZCLA','ESCUCHAR']);
+  const years=all(table).filter(node=>node.tagName==='tr').slice(1).map(row=>row.children[2].textContent);
+  assert.deepEqual(years,['1987','—','—','—'],'a known year, null, a malformed value and an absent field');
+ }finally{f.restore();}
+});
+test('the library table keeps its own columns without the review AÑO column',async()=>{
+ const f=await fixture({listLibrary:async()=>({tracks:tracks.map(track=>({...track,year:1987})),count:2})});
+ try{
+  await f.navigate('library');
+  const headers=all(f.get('library-table')).filter(node=>node.tagName==='th').map(node=>node.textContent+all(node).slice(1).map(child=>child.textContent).join(''));
+  assert.ok(headers.some(title=>/BPM/.test(title)),'the library table rendered');
+  assert.equal(headers.some(title=>/AÑO/.test(title)),false);
  }finally{f.restore();}
 });
 test('the disabled Live hint names the pending checks instead of the generic text',async()=>{
