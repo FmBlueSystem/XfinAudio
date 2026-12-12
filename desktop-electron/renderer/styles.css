@@ -103,6 +103,7 @@ tbody tr.playing { background: var(--accent-wash); }
 .track-name strong { font-size: 11px; font-weight: 500; color: var(--text); margin-bottom: 5px; }
 .track-name span { font-size: 10px; color: var(--text-muted); }
 .numeric { font-variant-numeric: tabular-nums; }
+.track-year { white-space: nowrap; }
 .key-pill { display: inline-block; min-width: 31px; text-align: center; border-radius: 4px; padding: 4px 6px; background: var(--accent-soft); color: var(--accent-text); font-size: 10px; }
 /* Doubtful key: one short inline mark («⚠ 9A?») that never wraps, so the row keeps its height; the ⚠ glyph, not the colour, carries the meaning. */
 .key-doubt { display: inline; margin-left: 6px; color: var(--warning); font-size: 10px; white-space: nowrap; cursor: help; }

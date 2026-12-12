@@ -1,6 +1,6 @@
 [project]
 name = "xfinaudio"
-version = "2.53.2"
+version = "2.54.0"
 description = "Metadata-driven DJ playlist assistant discovery prototype."
 readme = "README.md"
 license = "GPL-3.0-only"
